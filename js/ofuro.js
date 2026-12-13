@@ -1,7 +1,7 @@
 /* キュッポのおふろ：画面・操作・記録 */
 (function () {
   'use strict';
-  var S = window.OfuroSim, T = window.OfuroToys, SND = window.OfuroSound;
+  var S = window.OfuroSim, T = window.OfuroToys, SND = window.OfuroSound, STG = window.OfuroStages;
   var $ = function (id) { return document.getElementById(id); };
   var K = window.KyuppoBrand = window.KyuppoBrand || {};
   function kyuSay(t, o) { try { var k = window.KyuppoBrand; if (k && k.say) k.say(t, o); } catch (e) {} }
@@ -14,6 +14,12 @@
   var settings = Object.assign({ mute: false, tutDone: false }, store.get('settings', {}));
   function saveSettings() { store.set('settings', settings); }
   function best() { return +store.get('best', 0) || 0; }
+  /* ステージの★（ofuro.stars = {"1":3,"2":1,...}。クリアしたステージだけ入る） */
+  function starsMap() { var m = store.get('stars', {}); return m && typeof m === 'object' ? m : {}; }
+  function starsOf(n) { return +starsMap()[n] || 0; }
+  function totalStars() { var m = starsMap(), t = 0; for (var k in m) t += +m[k] || 0; return t; }
+  function unlocked(n) { return n === 1 || starsOf(n - 1) > 0 || starsOf(n) > 0; }
+  function nextStage() { for (var n = 1; n <= STG.COUNT; n++) if (!starsOf(n)) return n; return STG.COUNT; }
 
   function jstDate(now) {
     var d = new Date((now == null ? Date.now() : now) + 9 * 3600e3);
@@ -23,7 +29,7 @@
   function dailyRec() { var r = store.get('daily', null); return r && r.date === jstDate() ? r : null; }
 
   /* ---------- 画面 ---------- */
-  var scr = { title: $('scr-title'), play: $('scr-play'), result: $('scr-result') };
+  var scr = { title: $('scr-title'), select: $('scr-select'), play: $('scr-play'), result: $('scr-result') };
   var cur = 'title';
   function show(name) {
     for (var k in scr) scr[k].hidden = k !== name;
@@ -31,6 +37,7 @@
     try { if (K.setPlaying) K.setPlaying(name === 'play'); } catch (e) {}
     if (name === 'play') fit();
     if (name === 'title') { fitHero(); refreshTitle(); }
+    if (name === 'select') renderSelect();
   }
 
   /* ---------- 音 ---------- */
@@ -53,23 +60,48 @@
     var b = $('btn-daily');
     if (r && r.done) { b.classList.add('done'); $('daily-sub').textContent = '今日の記録 ' + r.score + '点・あしたまた'; }
     else if (r && r.started) { b.classList.add('done'); $('daily-sub').textContent = '今日はもう遊んだよ・あしたまた'; }
-    else { b.classList.remove('done'); $('daily-sub').textContent = '日替わりの並び・1日1回'; }
+    else { b.classList.remove('done'); $('daily-sub').textContent = '日替わり・1日1回'; }
+    var ts = totalStars();
+    $('stage-sub').textContent = '★ ' + ts + ' / ' + STG.COUNT * 3 + '　つぎは ' + nextStage();
   }
 
+  /* ---------- ステージえらび ---------- */
+  function renderSelect() {
+    var html = '', nx = nextStage();
+    for (var n = 1; n <= STG.COUNT; n++) {
+      var st = starsOf(n), lk = !unlocked(n), cls = lk ? 'lock' : st ? 'clear' : n === nx ? 'next' : '';
+      var star = st ? '★★★'.slice(0, st) + '<span class="no">' + '★★★'.slice(st) + '</span>' : '';
+      html += '<button class="' + cls + '" data-n="' + n + '"' + (lk ? ' aria-disabled="true"' : '') + ' aria-label="ステージ' + n + (st ? ' ★' + st : lk ? ' まだ' : '') + '">' + n + '<i>' + star + '</i></button>';
+    }
+    $('sel-grid').innerHTML = html;
+    $('sel-stars').textContent = '★ ' + totalStars();
+  }
+  $('sel-grid').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var n = +b.getAttribute('data-n');
+    if (!unlocked(n)) { kyuSay('まえのステージを クリアしてね'); return; }
+    SND.tap(); start('stage', n);
+  });
+
   /* ---------- ゲーム ---------- */
-  var sim = null, mode = 'normal', held = false, warned = 0, endTimer = 0, lastResult = null;
+  var sim = null, mode = 'normal', stageNo = 0, held = false, warned = 0, endTimer = 0, lastResult = null;
   var cv = $('cv'), cx = cv.getContext('2d'), view = { s: 1, dpr: 1 };
   var events = {
     plop: function (a, k) { SND.plop(k); },
     drop: function () { SND.drop(); },
     pop: function (n, chain) { SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
-    faucet: function () { SND.faucet(); showWarn('おゆが ふえた！', 1200); },
-    over: function (why) { SND.over(); endTimer = setTimeout(function () { finish(why); }, 900); }
+    faucet: function () { SND.faucet(); },
+    over: function (why) {
+      if (why === 'clear') { SND.best(); showWarn('クリア！', 0, 'good'); kyuSay('クリア！ いいおふろ〜', { pos: 'top', ms: 1500 }); }
+      else SND.over();
+      endTimer = setTimeout(function () { finish(why); }, why === 'clear' ? 1100 : 900);
+    }
   };
 
-  function start(m) {
+  function start(m, n) {
     clearTimeout(endTimer);
     mode = m || 'normal';
+    stageNo = mode === 'stage' ? Math.max(1, Math.min(STG.COUNT, n || nextStage())) : 0;
     var seed;
     if (mode === 'daily') {
       var date = jstDate();
@@ -79,46 +111,70 @@
       seed = ((Date.now() ^ Math.floor(Math.random() * 4294967296)) >>> 0) || 7;
     }
     if (window.__ofuroSeed) seed = window.__ofuroSeed >>> 0;
-    sim = new S.Sim({ seed: seed, events: events });
+    sim = new S.Sim({ seed: seed, events: events, rules: mode === 'stage' ? STG.rules(stageNo - 1) : null });
     held = false; warned = 0;
-    $('mode-tag').textContent = mode === 'daily' ? '今日の1回 ' + jstDate().slice(5).replace('-', '/') : '';
+    $('mode-tag').textContent = mode === 'daily' ? '今日の1回 ' + jstDate().slice(5).replace('-', '/') : mode === 'stage' ? '' : 'エンドレス';
     $('warn').className = 'warn';
+    $('goalbar').hidden = mode !== 'stage';
     show('play');
     updateHud(true);
+    if (mode === 'stage') {
+      var sd = STG.list[stageNo - 1];
+      showWarn('お題：' + STG.goalText(sd.goal), 1800, 'info');
+      if (sd.tip) kyuSay(sd.tip, { ms: 2600 });
+    }
     window.__ofuroStartedAt = performance.now();
   }
 
   function finish(why) {
     if (!sim) return;
-    var sc = sim.score, prev = best(), nb = sc > prev && sc > 0;
+    var sc = sim.score, prev = best(), nb = mode !== 'stage' && sc > prev && sc > 0, stars = 0, prevStars = 0;
     if (nb) store.set('best', sc);
     if (mode === 'daily') store.set('daily', { date: jstDate(), started: true, done: true, score: sc });
-    lastResult = { score: sc, why: why, mode: mode, newBest: nb, drops: sim.drops, pops: sim.pops, maxChain: sim.maxChain, date: jstDate(), best: Math.max(prev, sc) };
+    if (mode === 'stage') {
+      prevStars = starsOf(stageNo);
+      if (why === 'clear') {
+        stars = STG.stars(sim.left(), sim.rules.limit);
+        if (stars > prevStars) { var m = starsMap(); m[stageNo] = stars; store.set('stars', m); }
+      }
+    }
+    lastResult = { score: sc, why: why, mode: mode, stage: stageNo, stars: stars, prevStars: prevStars, newBest: nb, drops: sim.drops, left: sim.left(), pops: sim.pops, maxChain: sim.maxChain, date: jstDate(), best: Math.max(prev, sc) };
     try { lastResult.snap = snapshot(); } catch (e) { lastResult.snap = null; }
     renderResult();
     show('result');
     if (nb) setTimeout(function () { SND.best(); }, 450);
-    kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : 'はみ出しちゃった！ つぎはいける');
+    if (why !== 'clear') kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : why === 'drops' ? 'おもちゃが なくなっちゃった！ もう一回？' : 'はみ出しちゃった！ つぎはいける');
   }
 
   function rankOf(s) {
-    if (s >= 3000) return ['S', 'あわあわ名人'];
-    if (s >= 1800) return ['A', 'ごくらく'];
-    if (s >= 1000) return ['B', 'いい湯だな'];
-    if (s >= 400) return ['C', 'ぽかぽか'];
+    if (s >= 4000) return ['S', 'あわあわ名人'];
+    if (s >= 2500) return ['A', 'ごくらく'];
+    if (s >= 1400) return ['B', 'いい湯だな'];
+    if (s >= 600) return ['C', 'ぽかぽか'];
     return ['D', 'ぬるめ'];
   }
 
   function renderResult() {
-    var r = lastResult, rk = rankOf(r.score);
-    $('res-mode').textContent = r.mode === 'daily' ? '今日の1回（' + r.date.slice(5).replace('-', '/') + '）' : 'ふつう';
-    $('res-reason').textContent = r.why === 'water' ? 'お湯があふれた' : r.why === 'stack' ? 'ふちから はみ出した' : 'ここまで';
+    var r = lastResult, rk = rankOf(r.score), stg = r.mode === 'stage';
+    $('res-mode').textContent = r.mode === 'daily' ? '今日の1回（' + r.date.slice(5).replace('-', '/') + '）' : stg ? 'ステージ ' + r.stage + '：' + STG.goalText(STG.list[r.stage - 1].goal) : 'エンドレス';
+    $('res-reason').textContent = reasonText(r.why);
+    $('res-reason').classList.toggle('good', r.why === 'clear');
     var n = $('res-num'); n.textContent = r.score;
     n.style.animation = 'none'; void n.offsetWidth; n.style.animation = '';
-    $('res-grade').innerHTML = '<b>' + rk[0] + '</b><span>' + rk[1] + '</span>';
-    $('res-newbest').hidden = !r.newBest;
-    $('res-stats').innerHTML = '<div><b>' + r.drops + '</b><span>落とした</span></div><div><b>' + r.pops + '</b><span>あわにした</span></div><div><b>' + r.maxChain + '</b><span>最大れんさ</span></div><div><b>' + r.best + '</b><span>自己ベスト</span></div>';
-    $('btn-retry').textContent = r.mode === 'daily' ? 'ふつうで もう一回' : 'もう一回';
+    if (stg) $('res-grade').innerHTML = '<span class="stars">' + starText(r.stars) + '</span>';
+    else $('res-grade').innerHTML = '<b>' + rk[0] + '</b><span>' + rk[1] + '</span>';
+    $('res-grade').hidden = stg && r.why !== 'clear';
+    $('res-newbest').hidden = !(r.newBest || (stg && r.stars > r.prevStars && r.prevStars > 0));
+    $('res-newbest').textContent = stg ? '★ 記録更新' : '自己ベスト更新';
+    $('res-stats').innerHTML = stg
+      ? '<div><b>' + r.drops + '</b><span>落とした</span></div><div><b>' + r.left + '</b><span>のこり</span></div><div><b>' + r.pops + '</b><span>あわにした</span></div><div><b>' + r.maxChain + '</b><span>最大れんさ</span></div>'
+      : '<div><b>' + r.drops + '</b><span>落とした</span></div><div><b>' + r.pops + '</b><span>あわにした</span></div><div><b>' + r.maxChain + '</b><span>最大れんさ</span></div><div><b>' + r.best + '</b><span>自己ベスト</span></div>';
+    $('btn-retry').textContent = stg ? (r.why === 'clear' ? (r.stage < STG.COUNT ? 'つぎのステージ' : 'もう一回') : 'もう一回') : r.mode === 'daily' ? 'エンドレスで もう一回' : 'もう一回';
+    $('btn-select').hidden = !stg; $('btn-title').hidden = stg;
+  }
+  function starText(k) { return '★★★'.slice(0, k) + '<s>' + '★★★'.slice(k) + '</s>'; }
+  function reasonText(w) {
+    return w === 'clear' ? 'クリア！' : w === 'water' ? 'お湯があふれた' : w === 'stack' ? 'ふちから はみ出した' : w === 'drops' ? 'おもちゃが なくなった' : 'ここまで';
   }
 
   /* ---------- 画面の大きさ ---------- */
@@ -179,10 +235,24 @@
       hudNext = n; nx.clearRect(0, 0, 88, 88);
       var r = T.TYPES[n].r; nx.save(); nx.translate(44, 46); var k = 30 / r; nx.scale(k * 1.0, k * 1.0); T.draw(nx, n, 0, 0); nx.restore();
     }
+    if (mode === 'stage') {
+      var g = sim.rules.goal, v = Math.min(g.n, sim.goalValue()), left = sim.left();
+      var key = v + '/' + left;
+      if (force || hudGoal !== key) {
+        hudGoal = key;
+        $('goal-no').textContent = stageNo;
+        $('goal-text').textContent = STG.goalText(g);
+        $('goal-prog').textContent = g.k === 'score' ? v + '' : v + '/' + g.n;
+        $('goal-prog').classList.toggle('done', v >= g.n);
+        $('goal-left').textContent = left;
+        $('goal-left').parentNode.classList.toggle('low', left <= 5);
+      }
+    }
   }
+  var hudGoal = '';
   var warnTimer = 0;
-  function showWarn(text, ms) {
-    var w = $('warn'); w.textContent = text; w.className = 'warn on';
+  function showWarn(text, ms, kind) {
+    var w = $('warn'); w.textContent = text; w.className = 'warn on' + (kind ? ' ' + kind : '');
     clearTimeout(warnTimer); if (ms) warnTimer = setTimeout(function () { w.className = 'warn'; }, ms);
   }
 
@@ -203,10 +273,11 @@
       // 注意の表示
       var md = sim.maxDanger();
       if (!sim.over) {
-        if (sim.warnWater > 0.25) { showWarn('あふれそう！'); if (!warned) { warned = 1; SND.warn(); } }
+        if ($('warn').classList.contains('info') && sim.t < 1.8) { /* お題の表示中 */ }
+        else if (sim.warnWater > 0.25) { showWarn('あふれそう！'); if (!warned) { warned = 1; SND.warn(); } }
         else if (md > 0.05) { showWarn('はみ出してる！ ' + Math.max(0, S.DANGER_T - md).toFixed(1)); if (warned < 2) { warned = 2; SND.warn(); } }
         else if (warned) { warned = 0; $('warn').className = 'warn'; }
-      } else showWarn(sim.over === 'water' ? 'あふれた！' : 'はみ出した！');
+      } else if (sim.over !== 'clear') showWarn(sim.over === 'water' ? 'あふれた！' : sim.over === 'drops' ? 'おもちゃが なくなった' : 'はみ出した！');
     } else if (cur === 'title' && hero.sim) {
       stepHero(dt);
     }
@@ -257,8 +328,8 @@
   /* ---------- 遊び方（3ステップ） ---------- */
   var TUT = [
     { t: '左右に動かして、はなす', p: '指で湯ぶねの上をなぞると、おもちゃが左右に動きます。はなすと ぽちゃん と落ちます。' },
-    { t: '同じ3つで あわになる', p: '同じおもちゃが 3つ くっつくと、あわになって消えます。続けて消えると れんさで点が増えます。' },
-    { t: 'あふれたら おしまい', p: '大きいおもちゃほど お湯が上がります。お湯が赤い線をこえるか、ふちより上に2秒はみ出すと おしまい。' }
+    { t: '同じ3つで あわになる', p: '同じおもちゃが 3つ くっつくと、あわになって消えます。続けて消えると れんさ。消すたびに 次のおもちゃが少し大きくなります。' },
+    { t: 'あふれる前に お題をクリア', p: 'お湯は だんだん ふえて、消しても へりません。赤い線をこえるか、ふちより上に2秒はみ出すと おしまい。ステージは お題をクリアで つぎへ。' }
   ];
   var tutStep = 0, tutThen = null, tutT0 = 0, tutRaf = 0;
   function openTutorial(then) {
@@ -271,7 +342,7 @@
     $('tut').hidden = true; cancelAnimationFrame(tutRaf);
     settings.tutDone = true; saveSettings();
     var f = tutThen; tutThen = null;
-    if (go) start(f || 'normal');
+    if (go) { if (f === 'select') show('select'); else start(f || 'normal'); }
   }
   function renderTut() {
     var s = TUT[tutStep];
@@ -354,7 +425,7 @@
     g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#24384A';
     g.font = '900 64px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('キュッポのおふろ', 48, 118);
     g.font = '700 30px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillStyle = '#4A5672';
-    g.fillText((r.mode === 'daily' ? '今日の1回 ' : 'ふつう ') + r.date.replace(/-/g, '/'), 50, 172);
+    g.fillText((r.mode === 'daily' ? '今日の1回 ' : r.mode === 'stage' ? 'ステージ ' + r.stage + (r.why === 'clear' ? ' クリア ' : ' ') : 'エンドレス ') + r.date.replace(/-/g, '/'), 50, 172);
     g.fillStyle = '#24384A'; g.font = '800 170px "DIN Alternate","Bahnschrift","Roboto Condensed",sans-serif';
     g.fillText(String(r.score), 42, 350);
     var sw2 = g.measureText(String(r.score)).width;
@@ -362,8 +433,13 @@
     var rk = rankOf(r.score);
     g.fillStyle = '#FFFFFF'; g.strokeStyle = '#24384A'; g.lineWidth = 4;
     g.beginPath(); if (g.roundRect) g.roundRect(48, 430, 300, 96, 20); else g.rect(48, 430, 300, 96); g.fill(); g.stroke();
-    g.fillStyle = '#24384A'; g.font = '900 64px sans-serif'; g.fillText(rk[0], 70, 501);
-    g.font = '800 32px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText(rk[1], 140, 492);
+    if (r.mode === 'stage') {
+      g.font = '900 60px sans-serif'; g.fillStyle = '#E8B400'; g.fillText('★★★'.slice(0, r.stars), 70, 500);
+      g.fillStyle = '#C8D3DA'; g.fillText('★★★'.slice(r.stars), 70 + g.measureText('★★★'.slice(0, r.stars)).width, 500);
+    } else {
+      g.fillStyle = '#24384A'; g.font = '900 64px sans-serif'; g.fillText(rk[0], 70, 501);
+      g.font = '800 32px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText(rk[1], 140, 492);
+    }
     if (r.newBest) {
       g.fillStyle = '#F5C21B'; g.beginPath(); if (g.roundRect) g.roundRect(48, 552, 300, 60, 30); else g.rect(48, 552, 300, 60); g.fill();
       g.fillStyle = '#17151F'; g.font = '900 30px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('★ 自己ベスト更新', 74, 593);
@@ -399,13 +475,20 @@
 
   /* ---------- ボタン ---------- */
   $('btn-start').onclick = function () { if (!settings.tutDone) openTutorial('normal'); else start('normal'); };
+  $('btn-stage').onclick = function () { if (!settings.tutDone) openTutorial('select'); else show('select'); };
+  $('btn-sel-back').onclick = function () { show('title'); };
+  $('btn-select').onclick = function () { show('select'); };
   $('btn-daily').onclick = function () {
     var r = dailyRec();
     if (r && r.started) { kyuSay(r.done ? '今日の1回は ' + r.score + '点！ またあした' : '今日の1回は もう遊んだよ。またあした'); return; }
     if (!settings.tutDone) openTutorial('daily'); else start('daily');
   };
   $('btn-howto').onclick = function () { openTutorial(null); };
-  $('btn-retry').onclick = function () { start('normal'); };
+  $('btn-retry').onclick = function () {
+    var r = lastResult;
+    if (r && r.mode === 'stage') start('stage', r.why === 'clear' ? Math.min(STG.COUNT, r.stage + 1) : r.stage);
+    else start('normal');
+  };
   $('btn-title').onclick = function () { show('title'); };
   $('btn-save').onclick = saveImage;
   $('btn-quit').onclick = function () {
@@ -428,6 +511,7 @@
   /* ---------- テスト用の入口 ---------- */
   window.__ofuro = {
     sim: function () { return sim; }, screen: function () { return cur; }, start: start, finish: finish,
+    stars: starsMap, totalStars: totalStars, unlocked: unlocked, result: function () { return lastResult; },
     jstDate: jstDate, dailySeed: dailySeed, best: best, makeCard: function () { return makeCard(); },
     place: function (type, x, y) { return sim.add(type, x, y); },
     addWater: function (h) { sim.base += h * S.TUBW; },

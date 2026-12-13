@@ -5,7 +5,16 @@
   var W = 360, TL = 35, TR = 325, FLOOR = 610, RIM = 235, HOLD_Y = 150, VIEW_TOP = 40, VIEW_H = 600;
   var TUBW = TR - TL;
   var G = 1100, START_WATER = 170, POP_TIME = 0.3, CHAIN_WIN = 1.5, DANGER_T = 2.0, DANGER_AGE = 1.2;
-  var DROP_COOL = 0.45, FAUCET_EVERY = 8, FAUCET_ADD = 10, TOUCH_GAP = 3;
+  var DROP_COOL = 0.45, TOUCH_GAP = 3;
+  /* ゆれ（v2 で約半分に）と、しずまる強さ */
+  var WAVE_A1 = 0.8, WAVE_A2 = 0.55, SPLASH_MAX = 4.5, SPLASH_DECAY = 3.2;
+  var DAMP_VY = 18, DAMP_VX = 5, DAMP_AV = 10;
+
+  /* ルール（エンドレス＝今日の1回。ステージは stages.js が上書きする）
+     water: 最初の水位 / rate: 1秒で上がる水位 / dropW: 1個落とすごとに上がる水位 /
+     disp: おもちゃが沈んだぶんの水位の上がり方（1=そのまま） / keep: 消えたおもちゃのぶんのお湯を残す割合（1=水位は下がらない） /
+     grow: 1回消すごとに次からのおもちゃが大きくなる割合 / growMax: 大きさの上限 / limit: 落とせる数（0=なし） */
+  var ENDLESS = { water: 110, rate: 0.2, dropW: 0.1, disp: 0.25, keep: 1, grow: 0.012, growMax: 1.25, types: null, set: null, limit: 0, goal: null };
 
   /* 決まった種（seed）から同じ並びを出す乱数（mulberry32） */
   function rng(seed) {
@@ -31,7 +40,8 @@
     return r * r * Math.acos(k / r) - k * Math.sqrt(Math.max(0, 2 * r * h - h * h));
   }
 
-  function typesFor(drops) { return drops >= 30 ? 5 : drops >= 12 ? 4 : 3; }
+  function typesFor(drops) { return drops >= 16 ? 5 : drops >= 6 ? 4 : 3; }
+  function mix(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; if (b) for (k in b) o[k] = b[k]; return o; }
 
   function Sim(opts) {
     opts = opts || {};
@@ -39,14 +49,23 @@
     this.rand = rng(this.seed);
     this.ev = opts.events || {};
     this.demo = !!opts.demo;
+    this.rules = mix(ENDLESS, opts.rules);
+    if (this.demo) { this.rules.rate = 0; this.rules.dropW = 0; this.rules.keep = 0; this.rules.grow = 0; this.rules.disp = 1; this.rules.water = START_WATER; }
+    this.size = 1;          // 次から落とすおもちゃの大きさ（消すたびに少しずつ大きくなる）
+    this.groups = 0;        // あわにした回数（グループ数）
+    this.typePops = [0, 0, 0, 0, 0];
+    this.chainHits = {};    // n れんさ に届いた回数
+    this.bigPops = 0;       // 4つ以上いっぺんに消した回数
+    this.lastDropT = -99;
+    this.cleared = false;
     this.toys = [];
     this.bubbles = [];
     this.popups = [];
     this.splashes = [];
     this.nextId = 1;
     this.t = 0;
-    this.base = START_WATER * TUBW; // 最初のお湯の量（面積）
-    this.level = FLOOR - START_WATER;
+    this.base = this.rules.water * TUBW; // 最初のお湯の量（面積）
+    this.level = FLOOR - this.rules.water;
     this.drops = 0;
     this.score = 0;
     this.chain = 0;
@@ -63,20 +82,32 @@
   }
   var P = Sim.prototype;
 
-  P.pick = function () { return Math.floor(this.rand() * typesFor(this.drops + (this.queue ? this.queue.length : 0))); };
+  P.typeCount = function (d) {
+    var ru = this.rules;
+    if (ru.set) return ru.set.length;
+    if (typeof ru.types === 'number') return ru.types;
+    if (ru.types) { var n = 3; for (var i = 0; i < ru.types.length; i++) if (d >= ru.types[i][0]) n = ru.types[i][1]; return n; }
+    return typesFor(d);
+  };
+  P.pick = function () {
+    var ru = this.rules, i = Math.floor(this.rand() * this.typeCount(this.drops + (this.queue ? this.queue.length : 0)));
+    return ru.set ? ru.set[i] : i;
+  };
   P.current = function () { return this.queue[0]; };
   P.next = function () { return this.queue[1]; };
-  P.canDrop = function () { return !this.over && this.cool <= 0; };
+  P.left = function () { return this.rules.limit ? Math.max(0, this.rules.limit - this.drops) : Infinity; };
+  P.canDrop = function () { return !this.over && this.cool <= 0 && this.left() > 0; };
+  P.rOf = function (ty) { return T.TYPES[ty].r * this.size; };
   P.clampX = function (x, ty) {
-    var r = T.TYPES[ty == null ? this.current() : ty].r;
+    var r = this.rOf(ty == null ? this.current() : ty);
     return Math.max(TL + r, Math.min(TR - r, x));
   };
   P.setAim = function (x) { this.aimX = this.clampX(x); };
 
-  P.add = function (type, x, y, vx, vy) {
-    var d = T.TYPES[type];
-    var toy = { id: this.nextId++, type: type, x: x, y: y, vx: vx || 0, vy: vy || 0, r: d.r, m: d.d * Math.PI * d.r * d.r,
-      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + d.r > this.level };
+  P.add = function (type, x, y, vx, vy, scale) {
+    var d = T.TYPES[type], r = d.r * (scale || 1);
+    var toy = { id: this.nextId++, type: type, x: x, y: y, vx: vx || 0, vy: vy || 0, r: r, m: d.d * Math.PI * r * r,
+      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + r > this.level, sub: 0 };
     this.toys.push(toy);
     return toy;
   };
@@ -85,21 +116,22 @@
     if (!this.canDrop()) return null;
     if (x != null) this.setAim(x);
     var type = this.queue.shift();
-    var toy = this.add(type, this.clampX(this.aimX, type), HOLD_Y, 0, 40);
-    toy.av = (this.rand() - 0.5) * 1.2;
+    var toy = this.add(type, this.clampX(this.aimX, type), HOLD_Y, 0, 40, this.size);
+    toy.av = (this.rand() - 0.5) * 0.4;
     this.drops++;
+    this.lastDropT = this.t;
     this.queue.push(this.pick());
     this.cool = DROP_COOL;
-    if (this.drops % FAUCET_EVERY === 0) { this.base += FAUCET_ADD * TUBW; this.faucet = 1.0; if (this.ev.faucet) this.ev.faucet(); }
+    if (this.rules.dropW) { this.base += this.rules.dropW * TUBW; this.faucet = 0.5; }
     if (this.ev.drop) this.ev.drop(toy);
     return toy;
   };
 
   P.surfaceAt = function (x) {
-    var y = this.level + 1.6 * Math.sin(x * 0.045 + this.t * 2.1) + 1.1 * Math.sin(x * 0.11 - this.t * 3.3);
+    var y = this.level + WAVE_A1 * Math.sin(x * 0.045 + this.t * 2.1) + WAVE_A2 * Math.sin(x * 0.11 - this.t * 3.3);
     for (var i = 0; i < this.splashes.length; i++) {
       var s = this.splashes[i], age = this.t - s.t, dx = Math.abs(x - s.x);
-      y += s.a * Math.exp(-age * 1.8) * Math.exp(-dx / 110) * Math.sin(dx * 0.075 - age * 9);
+      y += s.a * Math.exp(-age * SPLASH_DECAY) * Math.exp(-dx / 110) * Math.sin(dx * 0.075 - age * 9);
     }
     return y;
   };
@@ -109,15 +141,16 @@
     this.t += dt;
     if (this.cool > 0) this.cool -= dt;
     if (this.faucet > 0) this.faucet -= dt;
-    // 水位：お湯の量＋沈んでいる部分の面積
-    var sub = 0;
+    // お湯は時間でも少しずつふえる（最初の1個を落としてから）
+    if (!this.over && this.drops > 0 && this.rules.rate) this.base += this.rules.rate * TUBW * dt;
+    // 水位：お湯の量＋沈んでいる部分の面積（消えかけのものは、残すお湯のぶんを base に移してある）
+    var sub = 0, K = this.rules.disp, keep = this.rules.keep;
     for (i = 0; i < toys.length; i++) {
       a = toys[i];
-      if (a.pop >= 0) { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)) * Math.max(0, 1 - a.pop / POP_TIME); }
-      else a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x));
-      sub += a.sub;
+      if (a.pop >= 0) { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)) * Math.max(0, 1 - a.pop / POP_TIME); sub += a.sub * (1 - keep); }
+      else { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)); sub += a.sub; }
     }
-    var target = FLOOR - (this.base + sub) / TUBW;
+    var target = FLOOR - (this.base + K * sub) / TUBW;
     this.level += (target - this.level) * Math.min(1, dt * 7);
 
     for (i = 0; i < toys.length; i++) {
@@ -127,14 +160,14 @@
       var frac = a.sub / (Math.PI * a.r * a.r);
       a.vy += G * dt;
       a.vy -= G * (a.sub / a.m) * dt;           // 浮力
-      var drag = 1 - Math.min(0.9, (2.4 * frac + 0.05) * dt * 1.0);
-      a.vx *= drag; a.vy *= 1 - Math.min(0.9, (3.2 * frac + 0.05) * dt);
-      a.av += (-a.a * (4 + 18 * frac) - a.av * (1.5 + 5 * frac)) * dt; // 起き上がり（底が重い）
+      a.vx *= 1 - Math.min(0.9, (DAMP_VX * frac + 0.05) * dt);
+      a.vy *= 1 - Math.min(0.9, (DAMP_VY * (frac < 0.8 ? frac : Math.max(0.15, 0.8 - (frac - 0.8) * 3.5)) + 0.05) * dt); // 深く沈んだときは弱め（すぐ浮かぶ）
+      a.av += (-a.a * (4 + 18 * frac) - a.av * (2 + DAMP_AV * frac)) * dt; // 起き上がり（底が重い）
       // 水面に入った瞬間：しぶき
       var surf = this.surfaceAt(a.x);
       var wet = a.y + a.r * 0.3 > surf;
       if (wet && !a.wet && a.vy > 120) {
-        this.splashes.push({ x: a.x, t: this.t, a: Math.min(9, a.vy / 90) });
+        this.splashes.push({ x: a.x, t: this.t, a: Math.min(SPLASH_MAX, a.vy / 180) });
         if (this.ev.plop) this.ev.plop(a, Math.min(1, a.vy / 700));
       }
       a.wet = wet;
@@ -213,11 +246,19 @@
     if (!groups.length) return;
     this.chain = (this.t - this.lastPop <= CHAIN_WIN || this.popping()) && this.chain > 0 ? this.chain + 1 : 1;
     this.maxChain = Math.max(this.maxChain, this.chain);
+    var c = this.chain;
+    if (c >= 2) this.chainHits[c] = (this.chainHits[c] || 0) + 1;
     for (i = 0; i < groups.length; i++) {
       var gr = groups[i], cx = 0, cy = 0;
-      for (j = 0; j < gr.length; j++) { gr[j].pop = 0; gr[j].vy = -20; cx += gr[j].x; cy += gr[j].y; }
+      for (j = 0; j < gr.length; j++) {
+        // 消えるおもちゃが押しのけていたお湯は残す（keep=1 なら水位は下がらない）
+        this.base += this.rules.disp * this.rules.keep * gr[j].sub;
+        gr[j].pop = 0; gr[j].vy = -20; cx += gr[j].x; cy += gr[j].y;
+      }
       var pts = (30 * gr.length + 20 * Math.max(0, gr.length - 3)) * this.chain;
       this.score += pts; this.pops += gr.length;
+      this.groups++; this.typePops[gr[0].type] += gr.length; if (gr.length >= 4) this.bigPops++;
+      this.size = Math.min(this.rules.growMax, this.size * (1 + this.rules.grow));
       cx /= gr.length; cy /= gr.length;
       this.popups.push({ x: cx, y: cy - 10, text: '+' + pts + (this.chain > 1 ? '  ' + this.chain + 'れんさ' : ''), life: 1.2, big: this.chain > 1 });
       if (this.ev.pop) this.ev.pop(gr.length, this.chain, pts, cx, cy);
@@ -225,8 +266,19 @@
     this.lastPop = this.t + POP_TIME;
   };
 
+  /* お題（ステージ）：{k:'groups'|'type'|'chain'|'big'|'score', n, t?, c?} */
+  P.goalValue = function () {
+    var g = this.rules.goal; if (!g) return 0;
+    if (g.k === 'groups') return this.groups;
+    if (g.k === 'type') return this.typePops[g.t];
+    if (g.k === 'chain') return this.chainHits[g.c] || 0;
+    if (g.k === 'big') return this.bigPops;
+    return this.score;
+  };
+  P.goalDone = function () { var g = this.rules.goal; return !!g && this.goalValue() >= g.n; };
   P.checkOver = function (dt) {
     if (this.over) return;
+    if (this.goalDone()) { this.cleared = true; this.end('clear'); return; }
     this.warnWater = Math.max(0, Math.min(1, 1 - (this.level - RIM) / 40));
     if (this.level <= RIM) { this.end('water'); return; }
     for (var i = 0; i < this.toys.length; i++) {
@@ -236,6 +288,8 @@
         if (a.danger >= DANGER_T) { this.end('stack'); return; }
       } else a.danger = 0;
     }
+    // 落とせる数を使いきって、ぜんぶ落ち着いたのに お題が終わっていない
+    if (this.rules.limit && this.drops >= this.rules.limit && this.t - this.lastDropT > 2.5 && this.t - this.lastPop > 0.8 && !this.popping()) this.end('drops');
   };
   P.maxDanger = function () { var m = 0; for (var i = 0; i < this.toys.length; i++) m = Math.max(m, this.toys[i].danger); return m; };
   P.end = function (reason) { this.over = reason; this.overT = this.t; if (this.ev.over) this.ev.over(reason); };
@@ -269,8 +323,9 @@
     c.beginPath(); c.moveTo(W + 2, RIM - 60); c.lineTo(TR - 6, RIM - 60); c.quadraticCurveTo(TR - 22, RIM - 60, TR - 22, RIM - 42);
     c.lineTo(TR - 22, RIM - 34); c.lineTo(TR - 8, RIM - 34); c.lineTo(TR - 8, RIM - 44); c.lineTo(W + 2, RIM - 44); c.closePath(); c.fill(); c.stroke();
     c.fillStyle = '#F0604F'; c.beginPath(); c.arc(W - 14, RIM - 66, 9, 0, Math.PI * 2); c.fill(); c.stroke();
-    if (this.faucet > 0) {
-      c.fillStyle = 'rgba(79,195,221,.7)'; c.fillRect(TR - 19, RIM - 34, 8, this.level - RIM + 34);
+    if (this.faucet > 0 || (this.rules.rate && this.drops > 0 && !this.over)) {
+      var fw = this.faucet > 0 ? 8 : 3;
+      c.fillStyle = 'rgba(79,195,221,.7)'; c.fillRect(TR - 15 - fw / 2, RIM - 34, fw, this.level - RIM + 34);
     }
     }
     // 湯ぶねの外側
@@ -287,7 +342,7 @@
       c.beginPath(); c.moveTo(hx, HOLD_Y + 30); c.lineTo(hx, this.level); c.stroke(); c.setLineDash([]);
       var rdy = this.cool <= 0 ? 1 : 0.4;
       c.globalAlpha = rdy;
-      T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 2, null, Math.sin(t * 2) * 0.06);
+      T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 1, this.rOf(opt.held), Math.sin(t * 2) * 0.03);
       c.globalAlpha = 1;
     }
     // おもちゃ
@@ -345,6 +400,6 @@
   window.OfuroSim = {
     Sim: Sim, rng: rng, hashStr: hashStr, segArea: segArea, typesFor: typesFor,
     W: W, TL: TL, TR: TR, FLOOR: FLOOR, RIM: RIM, HOLD_Y: HOLD_Y, VIEW_TOP: VIEW_TOP, VIEW_H: VIEW_H, TUBW: TUBW,
-    DANGER_T: DANGER_T
+    DANGER_T: DANGER_T, ENDLESS: ENDLESS, mix: mix
   };
 })();
