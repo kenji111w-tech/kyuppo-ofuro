@@ -1,0 +1,34 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="margin:0">
+<canvas id="c" width="512" height="512"></canvas>
+<script src="../js/toys.js"></script>
+<script>
+var c = document.getElementById('c').getContext('2d'), T = OfuroToys;
+c.fillStyle = '#DDF1F4'; c.fillRect(0, 0, 512, 512);
+c.strokeStyle = '#C3E2E8'; c.lineWidth = 6; c.beginPath();
+for (var i = 0; i <= 512; i += 64) { c.moveTo(i, 0); c.lineTo(i, 512); c.moveTo(0, i); c.lineTo(512, i); } c.stroke();
+// 湯ぶね
+c.fillStyle = '#fff'; c.strokeStyle = T.INK; c.lineWidth = 14;
+c.beginPath(); c.moveTo(40, 236); c.lineTo(472, 236); c.lineTo(472, 360); c.quadraticCurveTo(472, 452, 380, 452); c.lineTo(132, 452); c.quadraticCurveTo(40, 452, 40, 360); c.closePath(); c.fill(); c.stroke();
+// お湯
+c.save(); c.beginPath(); c.rect(54, 236, 404, 210); c.clip();
+c.fillStyle = 'rgba(63,179,214,.55)'; c.beginPath(); c.moveTo(40, 470);
+for (var x = 40; x <= 472; x += 8) c.lineTo(x, 300 + Math.sin(x * 0.03) * 8); c.lineTo(472, 470); c.closePath(); c.fill();
+c.strokeStyle = '#fff'; c.lineWidth = 8; c.beginPath(); for (x = 40; x <= 472; x += 8) { var y = 300 + Math.sin(x * 0.03) * 8; x === 40 ? c.moveTo(x, y) : c.lineTo(x, y); } c.stroke();
+c.restore();
+c.fillStyle = '#fff'; c.strokeStyle = T.INK; c.lineWidth = 12;
+c.beginPath(); c.roundRect(24, 218, 464, 36, 18); c.fill(); c.stroke();
+T.draw(c, 0, 262, 236, 110, -0.06);
+c.save(); c.beginPath(); c.rect(48, 254, 416, 190); c.clip();
+c.fillStyle = 'rgba(63,179,214,.55)'; c.beginPath(); c.moveTo(40, 470);
+for (var x2 = 40; x2 <= 472; x2 += 8) c.lineTo(x2, 300 + Math.sin(x2 * 0.03) * 8); c.lineTo(472, 470); c.closePath(); c.fill();
+c.strokeStyle = '#fff'; c.lineWidth = 8; c.beginPath(); for (x2 = 40; x2 <= 472; x2 += 8) { var y2 = 300 + Math.sin(x2 * 0.03) * 8; x2 === 40 ? c.moveTo(x2, y2) : c.lineTo(x2, y2); } c.stroke();
+c.restore();
+// あわ
+[[110, 140, 30], [160, 84, 20], [400, 120, 36], [356, 60, 16]].forEach(function (b) {
+  c.fillStyle = 'rgba(255,255,255,.75)'; c.strokeStyle = '#7CC8F2'; c.lineWidth = 6;
+  c.beginPath(); c.arc(b[0], b[1], b[2], 0, Math.PI * 2); c.fill(); c.stroke();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(b[0] - b[2] * .35, b[1] - b[2] * .35, b[2] * .25, 0, Math.PI * 2); c.fill();
+});
+c.fillStyle = '#F5C21B'; c.strokeStyle = T.INK; c.lineWidth = 8;
+[130, 382].forEach(function (fx) { c.beginPath(); c.ellipse(fx, 466, 30, 18, 0, 0, Math.PI * 2); c.fill(); c.stroke(); });
+</script>

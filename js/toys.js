@@ -1,0 +1,138 @@
+/* キュッポのおふろ：おもちゃの種類と絵（すべてオリジナルの図形。画像ファイルなし） */
+(function () {
+  'use strict';
+  var INK = '#24384A';
+
+  // r: 当たり判定の半径 / d: 密度（水=1）
+  var TYPES = [
+    { id: 'duck',   name: 'ぷかどり', r: 27, d: 0.55, color: '#FFD23F' },
+    { id: 'soap',   name: 'せっけん', r: 23, d: 0.72, color: '#F59AB8' },
+    { id: 'sponge', name: 'スポンジ', r: 31, d: 0.42, color: '#C6DD4C' },
+    { id: 'oke',    name: 'おけ',     r: 35, d: 0.58, color: '#7CC8F2' },
+    { id: 'boat',   name: 'おふね',   r: 26, d: 0.50, color: '#F0604F' }
+  ];
+
+  function rr(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+    c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+    c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+  }
+  function eyes(c, x, y, s, gap, sleepy) {
+    c.fillStyle = INK; c.strokeStyle = INK;
+    if (sleepy) {
+      c.lineWidth = s * 0.55; c.lineCap = 'round';
+      [-1, 1].forEach(function (k) {
+        c.beginPath(); c.arc(x + k * gap, y + s * 0.4, s * 1.1, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
+      });
+      return;
+    }
+    [-1, 1].forEach(function (k) {
+      c.beginPath(); c.ellipse(x + k * gap, y, s, s * 1.15, 0, 0, Math.PI * 2); c.fill();
+    });
+    c.fillStyle = '#fff';
+    [-1, 1].forEach(function (k) {
+      c.beginPath(); c.arc(x + k * gap + s * 0.35, y - s * 0.4, s * 0.42, 0, Math.PI * 2); c.fill();
+    });
+  }
+  function cheeks(c, x, y, s, gap) {
+    c.fillStyle = 'rgba(255,120,140,.45)';
+    [-1, 1].forEach(function (k) { c.beginPath(); c.ellipse(x + k * gap, y, s * 1.3, s * 0.8, 0, 0, Math.PI * 2); c.fill(); });
+  }
+  function shine(c, x, y, w, h) {
+    c.fillStyle = 'rgba(255,255,255,.55)';
+    c.beginPath(); c.ellipse(x, y, w, h, -0.5, 0, Math.PI * 2); c.fill();
+  }
+
+  var DRAW = {
+    duck: function (c, r) { // ぷかどり：まるい体に小さな頭、平たいくちばし
+      var lw = r * 0.09; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#FFD23F';
+      c.beginPath(); // 体＋しっぽ
+      c.moveTo(-0.9 * r, 0.15 * r);
+      c.bezierCurveTo(-0.95 * r, 0.85 * r, 0.75 * r, 0.95 * r, 0.92 * r, 0.25 * r);
+      c.lineTo(1.0 * r, -0.35 * r);
+      c.quadraticCurveTo(0.55 * r, -0.05 * r, 0.2 * r, -0.08 * r);
+      c.quadraticCurveTo(-0.4 * r, -0.1 * r, -0.9 * r, 0.15 * r);
+      c.closePath(); c.fill(); c.stroke();
+      c.beginPath(); c.arc(-0.28 * r, -0.42 * r, 0.47 * r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#FF9A3C'; // くちばし
+      c.beginPath(); c.moveTo(-0.66 * r, -0.42 * r); c.quadraticCurveTo(-1.05 * r, -0.48 * r, -1.02 * r, -0.28 * r);
+      c.quadraticCurveTo(-0.85 * r, -0.2 * r, -0.62 * r, -0.26 * r); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#FFE98A'; // はね
+      c.beginPath(); c.ellipse(0.28 * r, 0.3 * r, 0.36 * r, 0.22 * r, -0.25, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(36,56,74,.5)'; c.lineWidth = lw * 0.7; c.stroke();
+      eyes(c, -0.3 * r, -0.48 * r, 0.075 * r, 0.17 * r);
+      cheeks(c, -0.3 * r, -0.28 * r, 0.06 * r, 0.25 * r);
+      shine(c, -0.12 * r, -0.66 * r, 0.12 * r, 0.06 * r);
+    },
+    soap: function (c, r) { // せっけん：角丸の四角、ねむそうな顔、上にあわ
+      var lw = r * 0.1; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#F59AB8'; rr(c, -0.95 * r, -0.55 * r, 1.9 * r, 1.25 * r, 0.42 * r); c.fill(); c.stroke();
+      c.fillStyle = '#FFC4D7'; rr(c, -0.72 * r, -0.4 * r, 1.44 * r, 0.42 * r, 0.2 * r); c.fill();
+      eyes(c, 0, 0.18 * r, 0.09 * r, 0.3 * r, true);
+      cheeks(c, 0, 0.36 * r, 0.08 * r, 0.52 * r);
+      c.fillStyle = 'rgba(255,255,255,.9)'; c.strokeStyle = 'rgba(36,56,74,.35)'; c.lineWidth = lw * 0.5;
+      [[-0.3, -0.72, 0.2], [0.05, -0.82, 0.14], [0.32, -0.68, 0.11]].forEach(function (b) {
+        c.beginPath(); c.arc(b[0] * r, b[1] * r, b[2] * r, 0, Math.PI * 2); c.fill(); c.stroke();
+      });
+    },
+    sponge: function (c, r) { // スポンジ：黄緑の四角に濃い緑の層、穴
+      var lw = r * 0.085; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#C6DD4C'; rr(c, -0.9 * r, -0.68 * r, 1.8 * r, 1.42 * r, 0.22 * r); c.fill();
+      c.save(); rr(c, -0.9 * r, -0.68 * r, 1.8 * r, 1.42 * r, 0.22 * r); c.clip();
+      c.fillStyle = '#3FA163'; c.fillRect(-r, -0.7 * r, 2 * r, 0.36 * r);
+      c.fillStyle = 'rgba(120,140,20,.35)';
+      [[-0.55, 0.45, 0.1], [0.6, 0.5, 0.08], [-0.65, -0.05, 0.07], [0.7, -0.05, 0.1], [0.1, 0.58, 0.06]].forEach(function (h) {
+        c.beginPath(); c.ellipse(h[0] * r, h[1] * r, h[2] * r, h[2] * r * 0.8, 0, 0, Math.PI * 2); c.fill();
+      });
+      c.restore();
+      rr(c, -0.9 * r, -0.68 * r, 1.8 * r, 1.42 * r, 0.22 * r); c.stroke();
+      c.beginPath(); c.moveTo(-0.9 * r, -0.32 * r); c.lineTo(0.9 * r, -0.32 * r); c.stroke();
+      eyes(c, 0, 0.12 * r, 0.075 * r, 0.24 * r);
+      c.strokeStyle = INK; c.lineWidth = lw * 0.7; c.lineCap = 'round';
+      c.beginPath(); c.arc(0, 0.26 * r, 0.1 * r, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+    },
+    oke: function (c, r) { // おけ：上が広い手おけ、2本の帯
+      var lw = r * 0.08; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#7CC8F2';
+      c.beginPath(); c.moveTo(-0.95 * r, -0.5 * r); c.lineTo(0.95 * r, -0.5 * r);
+      c.lineTo(0.68 * r, 0.78 * r); c.quadraticCurveTo(0, 0.9 * r, -0.68 * r, 0.78 * r); c.closePath(); c.fill(); c.stroke();
+      c.strokeStyle = '#2F7FBF'; c.lineWidth = lw * 1.4;
+      c.beginPath(); c.moveTo(-0.86 * r, -0.12 * r); c.lineTo(0.86 * r, -0.12 * r); c.stroke();
+      c.beginPath(); c.moveTo(-0.74 * r, 0.5 * r); c.lineTo(0.74 * r, 0.5 * r); c.stroke();
+      c.fillStyle = '#3E8FC9'; c.strokeStyle = INK; c.lineWidth = lw;
+      c.beginPath(); c.ellipse(0, -0.5 * r, 0.95 * r, 0.22 * r, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = 'rgba(160,225,255,.9)';
+      c.beginPath(); c.ellipse(0, -0.46 * r, 0.7 * r, 0.12 * r, 0, 0, Math.PI * 2); c.fill();
+      eyes(c, 0, 0.2 * r, 0.075 * r, 0.25 * r);
+      cheeks(c, 0, 0.34 * r, 0.065 * r, 0.44 * r);
+      shine(c, -0.55 * r, 0.05 * r, 0.08 * r, 0.2 * r);
+    },
+    boat: function (c, r) { // おふね：赤い船体、白い帆に黄色い線
+      var lw = r * 0.09; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(0, 0.12 * r); c.lineTo(0, -0.95 * r); c.stroke();
+      c.fillStyle = '#FFFDF6';
+      c.beginPath(); c.moveTo(0.06 * r, -0.9 * r); c.lineTo(0.75 * r, 0.02 * r); c.lineTo(0.06 * r, 0.02 * r); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#F5C21B'; c.beginPath(); c.moveTo(0.06 * r, -0.4 * r); c.lineTo(0.38 * r, -0.4 * r); c.lineTo(0.46 * r, -0.28 * r); c.lineTo(0.06 * r, -0.28 * r); c.closePath(); c.fill();
+      c.fillStyle = '#FFFDF6';
+      c.beginPath(); c.moveTo(-0.06 * r, -0.7 * r); c.lineTo(-0.58 * r, 0.02 * r); c.lineTo(-0.06 * r, 0.02 * r); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#F0604F';
+      c.beginPath(); c.moveTo(-1.0 * r, 0.12 * r); c.lineTo(1.0 * r, 0.12 * r);
+      c.quadraticCurveTo(0.8 * r, 0.75 * r, 0.55 * r, 0.75 * r); c.lineTo(-0.55 * r, 0.75 * r);
+      c.quadraticCurveTo(-0.8 * r, 0.75 * r, -1.0 * r, 0.12 * r); c.closePath(); c.fill(); c.stroke();
+      eyes(c, -0.05 * r, 0.42 * r, 0.075 * r, 0.24 * r);
+      c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(-0.85 * r, 0.2 * r, 1.7 * r, 0.06 * r);
+    }
+  };
+
+  function draw(c, typeIdx, x, y, r, ang, scale) {
+    var t = TYPES[typeIdx];
+    c.save(); c.translate(x, y); if (ang) c.rotate(ang); if (scale != null && scale !== 1) c.scale(scale, scale);
+    DRAW[t.id](c, r || t.r);
+    c.restore();
+  }
+
+  window.OfuroToys = { TYPES: TYPES, draw: draw, INK: INK };
+})();

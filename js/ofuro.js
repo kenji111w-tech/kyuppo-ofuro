@@ -1,0 +1,439 @@
+/* キュッポのおふろ：画面・操作・記録 */
+(function () {
+  'use strict';
+  var S = window.OfuroSim, T = window.OfuroToys, SND = window.OfuroSound;
+  var $ = function (id) { return document.getElementById(id); };
+  var K = window.KyuppoBrand = window.KyuppoBrand || {};
+  function kyuSay(t, o) { try { var k = window.KyuppoBrand; if (k && k.say) k.say(t, o); } catch (e) {} }
+
+  /* ---------- 記録（ofuro. で始まるキーだけ） ---------- */
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem('ofuro.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem('ofuro.' + k, JSON.stringify(v)); } catch (e) {} }
+  };
+  var settings = Object.assign({ mute: false, tutDone: false }, store.get('settings', {}));
+  function saveSettings() { store.set('settings', settings); }
+  function best() { return +store.get('best', 0) || 0; }
+
+  function jstDate(now) {
+    var d = new Date((now == null ? Date.now() : now) + 9 * 3600e3);
+    return d.toISOString().slice(0, 10);
+  }
+  function dailySeed(date) { return S.hashStr('kyuppo-ofuro-daily-' + date); }
+  function dailyRec() { var r = store.get('daily', null); return r && r.date === jstDate() ? r : null; }
+
+  /* ---------- 画面 ---------- */
+  var scr = { title: $('scr-title'), play: $('scr-play'), result: $('scr-result') };
+  var cur = 'title';
+  function show(name) {
+    for (var k in scr) scr[k].hidden = k !== name;
+    cur = name;
+    try { if (K.setPlaying) K.setPlaying(name === 'play'); } catch (e) {}
+    if (name === 'play') fit();
+    if (name === 'title') { fitHero(); refreshTitle(); }
+  }
+
+  /* ---------- 音 ---------- */
+  function applyMute() {
+    SND.setMuted(settings.mute);
+    $('btn-sound').textContent = settings.mute ? '音 オフ' : '音 オン';
+    $('btn-sound').setAttribute('aria-pressed', String(!settings.mute));
+    $('btn-sound2').textContent = settings.mute ? '消音' : '音';
+    $('btn-sound2').classList.toggle('off', settings.mute);
+  }
+  function toggleMute() { settings.mute = !settings.mute; saveSettings(); applyMute(); if (!settings.mute) SND.tap(); }
+  $('btn-sound').onclick = toggleMute;
+  $('btn-sound2').onclick = toggleMute;
+  applyMute();
+
+  /* ---------- タイトル ---------- */
+  function refreshTitle() {
+    $('best-num').textContent = best();
+    var r = dailyRec();
+    var b = $('btn-daily');
+    if (r && r.done) { b.classList.add('done'); $('daily-sub').textContent = '今日の記録 ' + r.score + '点・あしたまた'; }
+    else if (r && r.started) { b.classList.add('done'); $('daily-sub').textContent = '今日はもう遊んだよ・あしたまた'; }
+    else { b.classList.remove('done'); $('daily-sub').textContent = '日替わりの並び・1日1回'; }
+  }
+
+  /* ---------- ゲーム ---------- */
+  var sim = null, mode = 'normal', held = false, warned = 0, endTimer = 0, lastResult = null;
+  var cv = $('cv'), cx = cv.getContext('2d'), view = { s: 1, dpr: 1 };
+  var events = {
+    plop: function (a, k) { SND.plop(k); },
+    drop: function () { SND.drop(); },
+    pop: function (n, chain) { SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
+    faucet: function () { SND.faucet(); showWarn('おゆが ふえた！', 1200); },
+    over: function (why) { SND.over(); endTimer = setTimeout(function () { finish(why); }, 900); }
+  };
+
+  function start(m) {
+    clearTimeout(endTimer);
+    mode = m || 'normal';
+    var seed;
+    if (mode === 'daily') {
+      var date = jstDate();
+      seed = dailySeed(date);
+      store.set('daily', { date: date, started: true, done: false, score: 0 });
+    } else {
+      seed = ((Date.now() ^ Math.floor(Math.random() * 4294967296)) >>> 0) || 7;
+    }
+    if (window.__ofuroSeed) seed = window.__ofuroSeed >>> 0;
+    sim = new S.Sim({ seed: seed, events: events });
+    held = false; warned = 0;
+    $('mode-tag').textContent = mode === 'daily' ? '今日の1回 ' + jstDate().slice(5).replace('-', '/') : '';
+    $('warn').className = 'warn';
+    show('play');
+    updateHud(true);
+    window.__ofuroStartedAt = performance.now();
+  }
+
+  function finish(why) {
+    if (!sim) return;
+    var sc = sim.score, prev = best(), nb = sc > prev && sc > 0;
+    if (nb) store.set('best', sc);
+    if (mode === 'daily') store.set('daily', { date: jstDate(), started: true, done: true, score: sc });
+    lastResult = { score: sc, why: why, mode: mode, newBest: nb, drops: sim.drops, pops: sim.pops, maxChain: sim.maxChain, date: jstDate(), best: Math.max(prev, sc) };
+    try { lastResult.snap = snapshot(); } catch (e) { lastResult.snap = null; }
+    renderResult();
+    show('result');
+    if (nb) setTimeout(function () { SND.best(); }, 450);
+    kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : 'はみ出しちゃった！ つぎはいける');
+  }
+
+  function rankOf(s) {
+    if (s >= 3000) return ['S', 'あわあわ名人'];
+    if (s >= 1800) return ['A', 'ごくらく'];
+    if (s >= 1000) return ['B', 'いい湯だな'];
+    if (s >= 400) return ['C', 'ぽかぽか'];
+    return ['D', 'ぬるめ'];
+  }
+
+  function renderResult() {
+    var r = lastResult, rk = rankOf(r.score);
+    $('res-mode').textContent = r.mode === 'daily' ? '今日の1回（' + r.date.slice(5).replace('-', '/') + '）' : 'ふつう';
+    $('res-reason').textContent = r.why === 'water' ? 'お湯があふれた' : r.why === 'stack' ? 'ふちから はみ出した' : 'ここまで';
+    var n = $('res-num'); n.textContent = r.score;
+    n.style.animation = 'none'; void n.offsetWidth; n.style.animation = '';
+    $('res-grade').innerHTML = '<b>' + rk[0] + '</b><span>' + rk[1] + '</span>';
+    $('res-newbest').hidden = !r.newBest;
+    $('res-stats').innerHTML = '<div><b>' + r.drops + '</b><span>落とした</span></div><div><b>' + r.pops + '</b><span>あわにした</span></div><div><b>' + r.maxChain + '</b><span>最大れんさ</span></div><div><b>' + r.best + '</b><span>自己ベスト</span></div>';
+    $('btn-retry').textContent = r.mode === 'daily' ? 'ふつうで もう一回' : 'もう一回';
+  }
+
+  /* ---------- 画面の大きさ ---------- */
+  function fit() {
+    var st = $('stage'), w = st.clientWidth, h = st.clientHeight - (parseFloat(getComputedStyle(st).paddingBottom) || 0);
+    if (!w || !h) return;
+    var s = Math.min(w / S.W, h / S.VIEW_H);
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.style.width = Math.round(S.W * s) + 'px'; cv.style.height = Math.round(S.VIEW_H * s) + 'px';
+    cv.width = Math.round(S.W * s * dpr); cv.height = Math.round(S.VIEW_H * s * dpr);
+    view.s = s; view.dpr = dpr;
+    // 湯ぶねのまわりにも同じタイルを続ける
+    var cw = S.W * s, ch = S.VIEW_H * s, left = (w - cw) / 2, top = (h - ch) / 2;
+    st.style.backgroundSize = (36 * s) + 'px ' + (36 * s) + 'px';
+    st.style.backgroundPosition = (left - 1 * s) + 'px ' + (top + 5 * s) + 'px';
+  }
+  window.addEventListener('resize', function () { if (cur === 'play') fit(); if (cur === 'title') fitHero(); });
+
+  /* ---------- 操作（なぞって狙う・はなすと落ちる） ---------- */
+  function worldX(e) { var r = cv.getBoundingClientRect(); return (e.clientX - r.left) / view.s; }
+  var stage = $('stage');
+  stage.addEventListener('pointerdown', function (e) {
+    if (!sim || sim.over) return;
+    e.preventDefault();
+    held = true; sim.aiming = true; sim.setAim(worldX(e));
+    try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+  });
+  stage.addEventListener('pointermove', function (e) {
+    if (!sim || sim.over) return;
+    if (held || e.pointerType === 'mouse') sim.setAim(worldX(e));
+  });
+  function release(e) {
+    if (!held || !sim) return;
+    held = false; sim.aiming = false;
+    if (e && e.type === 'pointercancel') return;
+    sim.setAim(worldX(e));
+    sim.drop();
+    updateHud();
+  }
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+  stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  window.addEventListener('keydown', function (e) {
+    if (cur !== 'play' || !sim) return;
+    if (e.key === 'ArrowLeft') sim.setAim(sim.aimX - 18);
+    else if (e.key === 'ArrowRight') sim.setAim(sim.aimX + 18);
+    else if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); sim.drop(); }
+  });
+
+  /* ---------- HUD ---------- */
+  var nextCv = $('next-cv'), nx = nextCv.getContext('2d'), hudScore = -1, hudNext = -1, hudChain = -1;
+  function updateHud(force) {
+    if (!sim) return;
+    if (force || hudScore !== sim.score) { hudScore = sim.score; $('score').textContent = sim.score; }
+    if (force || hudChain !== sim.chain) { hudChain = sim.chain; $('chain').textContent = sim.chain > 1 ? sim.chain + 'れんさ' : ''; }
+    var n = sim.next();
+    if (force || hudNext !== n) {
+      hudNext = n; nx.clearRect(0, 0, 88, 88);
+      var r = T.TYPES[n].r; nx.save(); nx.translate(44, 46); var k = 30 / r; nx.scale(k * 1.0, k * 1.0); T.draw(nx, n, 0, 0); nx.restore();
+    }
+  }
+  var warnTimer = 0;
+  function showWarn(text, ms) {
+    var w = $('warn'); w.textContent = text; w.className = 'warn on';
+    clearTimeout(warnTimer); if (ms) warnTimer = setTimeout(function () { w.className = 'warn'; }, ms);
+  }
+
+  /* ---------- ループ ---------- */
+  var last = 0, acc = 0, STEP = 1 / 240;
+  var hero = { cv: $('hero-cv'), sim: null, s: 1, dpr: 1, timer: 0 };
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    var dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts;
+    if (document.hidden) return;
+    if (cur === 'play' && sim) {
+      acc += dt;
+      var n = 0;
+      while (acc >= STEP && n < 14) { sim.step(STEP); acc -= STEP; n++; }
+      if (n >= 14) acc = 0;
+      drawPlay();
+      updateHud();
+      // 注意の表示
+      var md = sim.maxDanger();
+      if (!sim.over) {
+        if (sim.warnWater > 0.25) { showWarn('あふれそう！'); if (!warned) { warned = 1; SND.warn(); } }
+        else if (md > 0.05) { showWarn('はみ出してる！ ' + Math.max(0, S.DANGER_T - md).toFixed(1)); if (warned < 2) { warned = 2; SND.warn(); } }
+        else if (warned) { warned = 0; $('warn').className = 'warn'; }
+      } else showWarn(sim.over === 'water' ? 'あふれた！' : 'はみ出した！');
+    } else if (cur === 'title' && hero.sim) {
+      stepHero(dt);
+    }
+  }
+  function drawPlay() {
+    var k = view.s * view.dpr;
+    cx.setTransform(k, 0, 0, k, 0, -S.VIEW_TOP * k);
+    sim.render(cx, { held: sim.over ? null : sim.current() });
+  }
+  function snapshot() {
+    drawPlay();
+    var c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+    c.getContext('2d').drawImage(cv, 0, 0);
+    return c;
+  }
+
+  /* タイトルの湯ぶね（お手本：勝手に落ちて、消える） */
+  function fitHero() {
+    var c = hero.cv, box = c.parentNode, w = box.clientWidth, h = box.clientHeight;
+    if (!w || !h) return;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    c.style.width = w + 'px'; c.style.height = h + 'px';
+    hero.s = Math.min(w / S.W, h / 430); hero.dpr = dpr; hero.w = w; hero.h = h;
+    if (!hero.sim) {
+      hero.sim = new S.Sim({ seed: 20261214, demo: true });
+      hero.sim.base += 60 * S.TUBW;
+      [[0, 90], [2, 160], [1, 230], [3, 290], [4, 120], [0, 250]].forEach(function (p) { hero.sim.add(p[0], p[1], 380 + Math.random() * 30); });
+    }
+  }
+  function stepHero(dt) {
+    var h = hero.sim; if (!h || !hero.w) return;
+    for (var i = 0; i < 4; i++) h.step(dt / 4);
+    hero.timer -= dt;
+    if (hero.timer <= 0) {
+      hero.timer = 2.2;
+      if (h.toys.length > 8) { // 古いものから あわにする
+        var a = h.toys[0]; if (a.pop < 0) { a.pop = 0; }
+      } else { h.aimX = 70 + h.rand() * 220; h.cool = 0; h.drop(); }
+    }
+    var c = hero.cv.getContext('2d'), k = hero.s * hero.dpr;
+    var ox = (hero.w / hero.s - S.W) / 2;
+    c.setTransform(k, 0, 0, k, ox * k, -(S.FLOOR + 40 - hero.h / hero.s) * k);
+    c.clearRect(-ox, 0, S.W + ox * 2, 800);
+    h.render(c, { bg: false });
+  }
+
+  /* ---------- 遊び方（3ステップ） ---------- */
+  var TUT = [
+    { t: '左右に動かして、はなす', p: '指で湯ぶねの上をなぞると、おもちゃが左右に動きます。はなすと ぽちゃん と落ちます。' },
+    { t: '同じ3つで あわになる', p: '同じおもちゃが 3つ くっつくと、あわになって消えます。続けて消えると れんさで点が増えます。' },
+    { t: 'あふれたら おしまい', p: '大きいおもちゃほど お湯が上がります。お湯が赤い線をこえるか、ふちより上に2秒はみ出すと おしまい。' }
+  ];
+  var tutStep = 0, tutThen = null, tutT0 = 0, tutRaf = 0;
+  function openTutorial(then) {
+    tutStep = 0; tutThen = then || null;
+    $('tut').hidden = false;
+    renderTut();
+    cancelAnimationFrame(tutRaf); tutT0 = performance.now(); tutRaf = requestAnimationFrame(drawTut);
+  }
+  function closeTutorial(go) {
+    $('tut').hidden = true; cancelAnimationFrame(tutRaf);
+    settings.tutDone = true; saveSettings();
+    var f = tutThen; tutThen = null;
+    if (go) start(f || 'normal');
+  }
+  function renderTut() {
+    var s = TUT[tutStep];
+    $('tut-title').textContent = s.t; $('tut-text').textContent = s.p;
+    $('tut-dots').innerHTML = TUT.map(function (_, i) { return '<i class="' + (i === tutStep ? 'on' : '') + '">' + (i + 1) + '</i>'; }).join('');
+    $('tut-next').textContent = tutStep === TUT.length - 1 ? 'はじめる' : 'つぎへ';
+  }
+  function drawTut(ts) {
+    tutRaf = requestAnimationFrame(drawTut);
+    var c = $('tut-cv').getContext('2d'), t = (ts - tutT0) / 1000;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 560, 300);
+    c.fillStyle = '#E9F5F7'; c.fillRect(0, 0, 560, 300);
+    var wl = 200 + Math.sin(t * 2) * 3;
+    function water(level) {
+      c.fillStyle = 'rgba(92,200,226,.5)'; c.beginPath(); c.moveTo(0, 300);
+      for (var x = 0; x <= 560; x += 10) c.lineTo(x, level + Math.sin(x * 0.03 + t * 2.5) * 4);
+      c.lineTo(560, 300); c.closePath(); c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath();
+      for (x = 0; x <= 560; x += 10) { var y = level + Math.sin(x * 0.03 + t * 2.5) * 4; if (x) c.lineTo(x, y); else c.moveTo(x, y); } c.stroke();
+    }
+    if (tutStep === 0) {
+      var ph = (t % 2.4) / 2.4, hx = 280 + Math.sin(t * 1.3) * 150, y;
+      if (ph < 0.55) y = 70; else y = Math.min(190, 70 + (ph - 0.55) * 900);
+      c.strokeStyle = 'rgba(36,56,74,.35)'; c.setLineDash([6, 8]); c.lineWidth = 3; c.beginPath(); c.moveTo(hx, 100); c.lineTo(hx, 200); c.stroke(); c.setLineDash([]);
+      T.draw(c, 0, hx, y, 34, Math.sin(t * 2) * 0.1);
+      water(wl);
+      if (ph < 0.55) { // 指
+        c.fillStyle = 'rgba(255,255,255,.9)'; c.strokeStyle = T.INK; c.lineWidth = 3;
+        c.beginPath(); c.ellipse(hx + 14, 36, 13, 17, -0.3, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.fillStyle = T.INK; c.font = '900 26px sans-serif'; c.textAlign = 'center'; c.fillText('⇠  ⇢', hx, 26);
+      }
+    } else if (tutStep === 1) {
+      var p = (t % 2.6) / 2.6, gone = p > 0.55;
+      [[200, 0], [262, 0.2], [326, -0.1]].forEach(function (q, i) {
+        var sc = gone ? Math.max(0, 1 - (p - 0.55) * 5) : 1;
+        if (sc > 0) { c.globalAlpha = sc; T.draw(c, 0, q[0], 190 + Math.sin(t * 2 + i) * 4, 32, q[1], 1 + (1 - sc) * 0.3); c.globalAlpha = 1; }
+      });
+      T.draw(c, 3, 90, 188 + Math.sin(t * 2.2) * 4, 34, 0.05);
+      T.draw(c, 4, 460, 192 + Math.sin(t * 1.8) * 4, 30, -0.05);
+      water(wl);
+      if (gone) {
+        for (var i = 0; i < 14; i++) {
+          var bx = 200 + (i * 37 % 130), by = 200 - (p - 0.55) * 300 - (i * 23 % 60), br = 6 + (i * 7 % 10);
+          c.fillStyle = 'rgba(255,255,255,.7)'; c.strokeStyle = '#fff'; c.lineWidth = 2;
+          c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fill(); c.stroke();
+        }
+        c.fillStyle = '#E0471F'; c.font = '900 30px sans-serif'; c.textAlign = 'center'; c.fillText('+90', 262, 110);
+      }
+    } else {
+      var lv = 210 - ((t % 3) / 3) * 160;
+      [[150, 1], [250, 2], [350, 3], [430, 1]].forEach(function (q, i) { T.draw(c, q[1], q[0], lv - 6 + Math.sin(t * 2 + i) * 4, 30, 0); });
+      water(lv);
+      c.strokeStyle = '#F0604F'; c.lineWidth = 5; c.setLineDash([14, 10]); c.beginPath(); c.moveTo(0, 60); c.lineTo(560, 60); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#F0604F'; c.font = '900 22px sans-serif'; c.textAlign = 'left'; c.fillText('ここをこえたら おしまい', 14, 44);
+    }
+  }
+  $('tut-next').onclick = function () {
+    if (tutStep < TUT.length - 1) { tutStep++; renderTut(); } else closeTutorial(true);
+  };
+  $('tut-skip').onclick = function () { closeTutorial(!!tutThen); };
+
+  /* ---------- 結果を画像で保存 ---------- */
+  var kyuImg = new Image(); kyuImg.src = 'img/kyuppo.svg';
+  function makeCard() {
+    var r = lastResult, W = 720, H = 960, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.fillStyle = '#DDF1F4'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#C3E2E8'; g.lineWidth = 3; g.beginPath();
+    for (var y = 0; y < H; y += 60) { g.moveTo(0, y); g.lineTo(W, y); }
+    for (var x = 0; x < W; x += 60) { g.moveTo(x, 0); g.lineTo(x, H); }
+    g.stroke();
+    if (r.snap) { // 終わったときの湯ぶね
+      try {
+        g.save(); g.globalAlpha = 0.95;
+        var sw = 330, sh = sw * r.snap.height / r.snap.width;
+        g.drawImage(r.snap, W - sw - 30, H - sh - 90, sw, sh); g.restore();
+      } catch (e) {}
+    }
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#24384A';
+    g.font = '900 64px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('キュッポのおふろ', 48, 118);
+    g.font = '700 30px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillStyle = '#4A5672';
+    g.fillText((r.mode === 'daily' ? '今日の1回 ' : 'ふつう ') + r.date.replace(/-/g, '/'), 50, 172);
+    g.fillStyle = '#24384A'; g.font = '800 170px "DIN Alternate","Bahnschrift","Roboto Condensed",sans-serif';
+    g.fillText(String(r.score), 42, 350);
+    var sw2 = g.measureText(String(r.score)).width;
+    g.font = '800 40px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('点', 52 + sw2, 350);
+    var rk = rankOf(r.score);
+    g.fillStyle = '#FFFFFF'; g.strokeStyle = '#24384A'; g.lineWidth = 4;
+    g.beginPath(); if (g.roundRect) g.roundRect(48, 430, 300, 96, 20); else g.rect(48, 430, 300, 96); g.fill(); g.stroke();
+    g.fillStyle = '#24384A'; g.font = '900 64px sans-serif'; g.fillText(rk[0], 70, 501);
+    g.font = '800 32px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText(rk[1], 140, 492);
+    if (r.newBest) {
+      g.fillStyle = '#F5C21B'; g.beginPath(); if (g.roundRect) g.roundRect(48, 552, 300, 60, 30); else g.rect(48, 552, 300, 60); g.fill();
+      g.fillStyle = '#17151F'; g.font = '900 30px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('★ 自己ベスト更新', 74, 593);
+    }
+    g.fillStyle = '#4A5672'; g.font = '700 28px "Hiragino Sans","Noto Sans JP",sans-serif';
+    g.fillText('あわにした ' + r.pops + '個 ・ 最大 ' + r.maxChain + 'れんさ', 50, 668);
+    // キュッポのしるし
+    try { if (kyuImg.complete && kyuImg.naturalWidth) g.drawImage(kyuImg, 44, H - 170, 120, 120); } catch (e) {}
+    g.fillStyle = '#24384A'; g.font = '900 34px "Hiragino Sans","Noto Sans JP",sans-serif'; g.fillText('キュッポ工房', 176, H - 100);
+    g.fillStyle = '#4A5672'; g.font = '700 22px sans-serif'; g.fillText('KYUPPO WORKS', 178, H - 66);
+    return c;
+  }
+  function saveImage() {
+    if (!lastResult) return;
+    var c = makeCard(), name = 'kyuppo-ofuro-' + lastResult.date + '-' + lastResult.score + '.png';
+    window.__ofuroCard = c;
+    c.toBlob(function (blob) {
+      if (!blob) return;
+      var file = null;
+      try { file = new File([blob], name, { type: 'image/png' }); } catch (e) {}
+      if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'キュッポのおふろ', text: 'キュッポのおふろ ' + lastResult.score + '点' }).catch(function (e) {
+          if (e && e.name !== 'AbortError') download(blob, name);
+        });
+      } else download(blob, name);
+    }, 'image/png');
+  }
+  function download(blob, name) {
+    var a = document.createElement('a'), u = URL.createObjectURL(blob);
+    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+  }
+
+  /* ---------- ボタン ---------- */
+  $('btn-start').onclick = function () { if (!settings.tutDone) openTutorial('normal'); else start('normal'); };
+  $('btn-daily').onclick = function () {
+    var r = dailyRec();
+    if (r && r.started) { kyuSay(r.done ? '今日の1回は ' + r.score + '点！ またあした' : '今日の1回は もう遊んだよ。またあした'); return; }
+    if (!settings.tutDone) openTutorial('daily'); else start('daily');
+  };
+  $('btn-howto').onclick = function () { openTutorial(null); };
+  $('btn-retry').onclick = function () { start('normal'); };
+  $('btn-title').onclick = function () { show('title'); };
+  $('btn-save').onclick = saveImage;
+  $('btn-quit').onclick = function () {
+    if (!sim || sim.over) return;
+    sim.over = 'quit'; clearTimeout(endTimer); finish('quit');
+  };
+  document.addEventListener('visibilitychange', function () { last = 0; });
+
+  /* ---------- キット（?tutorial=1） ---------- */
+  function tutorialFromKit() {
+    if (cur !== 'title') show('title');
+    openTutorial('normal');
+    kyuSay('まずは遊び方だよ。3つだけ！', { pos: 'top' });
+  }
+  K.onTutorial = tutorialFromKit;
+  if (/[?&]tutorial=1(&|$)/.test(location.search)) {
+    addEventListener('load', function () { setTimeout(function () { if (!K.ready && $('tut').hidden) tutorialFromKit(); }, 0); });
+  }
+
+  /* ---------- テスト用の入口 ---------- */
+  window.__ofuro = {
+    sim: function () { return sim; }, screen: function () { return cur; }, start: start, finish: finish,
+    jstDate: jstDate, dailySeed: dailySeed, best: best, makeCard: function () { return makeCard(); },
+    place: function (type, x, y) { return sim.add(type, x, y); },
+    addWater: function (h) { sim.base += h * S.TUBW; },
+    seq: function (n) { var s = new S.Sim({ seed: sim ? sim.seed : 1 }); var out = s.queue.slice(); for (var i = 0; i < n; i++) { s.queue.shift(); s.drops++; s.queue.push(s.pick()); out.push(s.queue[1]); } return out.slice(0, n); }
+  };
+
+  show('title');
+  requestAnimationFrame(frame);
+})();

@@ -1,0 +1,350 @@
+/* キュッポのおふろ：物理（円・浮力・水位）と湯ぶねの描画。DOM にはさわらない */
+(function () {
+  'use strict';
+  var T = window.OfuroToys;
+  var W = 360, TL = 35, TR = 325, FLOOR = 610, RIM = 235, HOLD_Y = 150, VIEW_TOP = 40, VIEW_H = 600;
+  var TUBW = TR - TL;
+  var G = 1100, START_WATER = 170, POP_TIME = 0.3, CHAIN_WIN = 1.5, DANGER_T = 2.0, DANGER_AGE = 1.2;
+  var DROP_COOL = 0.45, FAUCET_EVERY = 8, FAUCET_ADD = 10, TOUCH_GAP = 3;
+
+  /* 決まった種（seed）から同じ並びを出す乱数（mulberry32） */
+  function rng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hashStr(s) {
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+
+  function segArea(r, h) { // 円の、下から高さ h の部分の面積
+    if (h <= 0) return 0;
+    if (h >= 2 * r) return Math.PI * r * r;
+    var k = r - h;
+    return r * r * Math.acos(k / r) - k * Math.sqrt(Math.max(0, 2 * r * h - h * h));
+  }
+
+  function typesFor(drops) { return drops >= 30 ? 5 : drops >= 12 ? 4 : 3; }
+
+  function Sim(opts) {
+    opts = opts || {};
+    this.seed = (opts.seed >>> 0) || 1;
+    this.rand = rng(this.seed);
+    this.ev = opts.events || {};
+    this.demo = !!opts.demo;
+    this.toys = [];
+    this.bubbles = [];
+    this.popups = [];
+    this.splashes = [];
+    this.nextId = 1;
+    this.t = 0;
+    this.base = START_WATER * TUBW; // 最初のお湯の量（面積）
+    this.level = FLOOR - START_WATER;
+    this.drops = 0;
+    this.score = 0;
+    this.chain = 0;
+    this.maxChain = 0;
+    this.pops = 0;
+    this.lastPop = -99;
+    this.cool = 0;
+    this.over = null;
+    this.warnWater = 0;
+    this.faucet = 0;
+    this.queue = [this.pick(), this.pick()];
+    this.aimX = W / 2;
+    this.aiming = false;
+  }
+  var P = Sim.prototype;
+
+  P.pick = function () { return Math.floor(this.rand() * typesFor(this.drops + (this.queue ? this.queue.length : 0))); };
+  P.current = function () { return this.queue[0]; };
+  P.next = function () { return this.queue[1]; };
+  P.canDrop = function () { return !this.over && this.cool <= 0; };
+  P.clampX = function (x, ty) {
+    var r = T.TYPES[ty == null ? this.current() : ty].r;
+    return Math.max(TL + r, Math.min(TR - r, x));
+  };
+  P.setAim = function (x) { this.aimX = this.clampX(x); };
+
+  P.add = function (type, x, y, vx, vy) {
+    var d = T.TYPES[type];
+    var toy = { id: this.nextId++, type: type, x: x, y: y, vx: vx || 0, vy: vy || 0, r: d.r, m: d.d * Math.PI * d.r * d.r,
+      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + d.r > this.level };
+    this.toys.push(toy);
+    return toy;
+  };
+
+  P.drop = function (x) {
+    if (!this.canDrop()) return null;
+    if (x != null) this.setAim(x);
+    var type = this.queue.shift();
+    var toy = this.add(type, this.clampX(this.aimX, type), HOLD_Y, 0, 40);
+    toy.av = (this.rand() - 0.5) * 1.2;
+    this.drops++;
+    this.queue.push(this.pick());
+    this.cool = DROP_COOL;
+    if (this.drops % FAUCET_EVERY === 0) { this.base += FAUCET_ADD * TUBW; this.faucet = 1.0; if (this.ev.faucet) this.ev.faucet(); }
+    if (this.ev.drop) this.ev.drop(toy);
+    return toy;
+  };
+
+  P.surfaceAt = function (x) {
+    var y = this.level + 1.6 * Math.sin(x * 0.045 + this.t * 2.1) + 1.1 * Math.sin(x * 0.11 - this.t * 3.3);
+    for (var i = 0; i < this.splashes.length; i++) {
+      var s = this.splashes[i], age = this.t - s.t, dx = Math.abs(x - s.x);
+      y += s.a * Math.exp(-age * 1.8) * Math.exp(-dx / 110) * Math.sin(dx * 0.075 - age * 9);
+    }
+    return y;
+  };
+
+  P.step = function (dt) {
+    var toys = this.toys, i, j, a, b;
+    this.t += dt;
+    if (this.cool > 0) this.cool -= dt;
+    if (this.faucet > 0) this.faucet -= dt;
+    // 水位：お湯の量＋沈んでいる部分の面積
+    var sub = 0;
+    for (i = 0; i < toys.length; i++) {
+      a = toys[i];
+      if (a.pop >= 0) { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)) * Math.max(0, 1 - a.pop / POP_TIME); }
+      else a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x));
+      sub += a.sub;
+    }
+    var target = FLOOR - (this.base + sub) / TUBW;
+    this.level += (target - this.level) * Math.min(1, dt * 7);
+
+    for (i = 0; i < toys.length; i++) {
+      a = toys[i];
+      a.age += dt;
+      if (a.pop >= 0) { a.pop += dt; a.vy -= 60 * dt; a.y += a.vy * dt; continue; }
+      var frac = a.sub / (Math.PI * a.r * a.r);
+      a.vy += G * dt;
+      a.vy -= G * (a.sub / a.m) * dt;           // 浮力
+      var drag = 1 - Math.min(0.9, (2.4 * frac + 0.05) * dt * 1.0);
+      a.vx *= drag; a.vy *= 1 - Math.min(0.9, (3.2 * frac + 0.05) * dt);
+      a.av += (-a.a * (4 + 18 * frac) - a.av * (1.5 + 5 * frac)) * dt; // 起き上がり（底が重い）
+      // 水面に入った瞬間：しぶき
+      var surf = this.surfaceAt(a.x);
+      var wet = a.y + a.r * 0.3 > surf;
+      if (wet && !a.wet && a.vy > 120) {
+        this.splashes.push({ x: a.x, t: this.t, a: Math.min(9, a.vy / 90) });
+        if (this.ev.plop) this.ev.plop(a, Math.min(1, a.vy / 700));
+      }
+      a.wet = wet;
+      a.x += a.vx * dt; a.y += a.vy * dt; a.a += a.av * dt;
+      if (a.a > 1.1) { a.a = 1.1; if (a.av > 0) a.av = 0; } else if (a.a < -1.1) { a.a = -1.1; if (a.av < 0) a.av = 0; }
+    }
+    // ぶつかり
+    for (var it = 0; it < 3; it++) {
+      for (i = 0; i < toys.length; i++) {
+        a = toys[i]; if (a.pop >= 0) continue;
+        for (j = i + 1; j < toys.length; j++) {
+          b = toys[j]; if (b.pop >= 0) continue;
+          var dx = b.x - a.x, dy = b.y - a.y, rs = a.r + b.r, d2 = dx * dx + dy * dy;
+          if (d2 >= rs * rs) continue;
+          var d = Math.sqrt(d2) || 0.001, nx = dx / d, ny = dy / d, ov = rs - d;
+          var ia = 1 / a.m, ib = 1 / b.m, is = ia + ib;
+          var corr = ov * 0.6 / is;
+          a.x -= nx * corr * ia; a.y -= ny * corr * ia; b.x += nx * corr * ib; b.y += ny * corr * ib;
+          var rvx = b.vx - a.vx, rvy = b.vy - a.vy, vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            var jn = -(1.15) * vn / is;
+            a.vx -= jn * nx * ia; a.vy -= jn * ny * ia; b.vx += jn * nx * ib; b.vy += jn * ny * ib;
+            var tx = -ny, ty = nx, vt = rvx * tx + rvy * ty;
+            var jt = Math.max(-0.25 * jn, Math.min(0.25 * jn, -vt / is));
+            a.vx -= jt * tx * ia; a.vy -= jt * ty * ia; b.vx += jt * tx * ib; b.vy += jt * ty * ib;
+            a.av += vt * 0.004; b.av -= vt * 0.004;
+          }
+        }
+      }
+      for (i = 0; i < toys.length; i++) {
+        a = toys[i]; if (a.pop >= 0) continue;
+        if (a.x < TL + a.r) { a.x = TL + a.r; if (a.vx < 0) a.vx *= -0.2; a.av += a.vy * 0.002; }
+        if (a.x > TR - a.r) { a.x = TR - a.r; if (a.vx > 0) a.vx *= -0.2; a.av -= a.vy * 0.002; }
+        if (a.y > FLOOR - a.r) { a.y = FLOOR - a.r; if (a.vy > 0) a.vy *= -0.15; a.vx *= 0.98; a.av += a.vx * 0.003; }
+      }
+    }
+    this.findMatches();
+    // 消えたものを取り除く
+    for (i = toys.length - 1; i >= 0; i--) {
+      a = toys[i];
+      if (a.pop >= POP_TIME) {
+        for (var k = 0; k < 9; k++) this.bubbles.push({ x: a.x + (this.rand() - 0.5) * a.r * 1.6, y: a.y + (this.rand() - 0.5) * a.r * 1.4,
+          r: 4 + this.rand() * 9, vy: -40 - this.rand() * 70, vx: (this.rand() - 0.5) * 30, life: 0.8 + this.rand() * 0.6 });
+        toys.splice(i, 1);
+      }
+    }
+    for (i = this.bubbles.length - 1; i >= 0; i--) {
+      var q = this.bubbles[i]; q.life -= dt; q.y += q.vy * dt; q.x += q.vx * dt + Math.sin(this.t * 6 + i) * 0.3;
+      if (q.life <= 0) this.bubbles.splice(i, 1);
+    }
+    for (i = this.popups.length - 1; i >= 0; i--) { var u = this.popups[i]; u.life -= dt; u.y -= 30 * dt; if (u.life <= 0) this.popups.splice(i, 1); }
+    for (i = this.splashes.length - 1; i >= 0; i--) if (this.t - this.splashes[i].t > 3) this.splashes.splice(i, 1);
+    if (this.t - this.lastPop > CHAIN_WIN && !this.popping()) this.chain = 0;
+    if (!this.demo) this.checkOver(dt);
+  };
+
+  P.popping = function () { for (var i = 0; i < this.toys.length; i++) if (this.toys[i].pop >= 0) return true; return false; };
+
+  P.findMatches = function () {
+    var toys = this.toys, n = toys.length, seen = {}, groups = [], i, j;
+    for (i = 0; i < n; i++) {
+      var s = toys[i];
+      if (seen[s.id] || s.pop >= 0 || s.age < 0.15) continue;
+      var g = [s], st = [s]; seen[s.id] = 1;
+      while (st.length) {
+        var a = st.pop();
+        for (j = 0; j < n; j++) {
+          var b = toys[j];
+          if (seen[b.id] || b.type !== a.type || b.pop >= 0 || b.age < 0.15) continue;
+          var dx = b.x - a.x, dy = b.y - a.y, rs = a.r + b.r + TOUCH_GAP;
+          if (dx * dx + dy * dy <= rs * rs) { seen[b.id] = 1; g.push(b); st.push(b); }
+        }
+      }
+      if (g.length >= 3) groups.push(g);
+    }
+    if (!groups.length) return;
+    this.chain = (this.t - this.lastPop <= CHAIN_WIN || this.popping()) && this.chain > 0 ? this.chain + 1 : 1;
+    this.maxChain = Math.max(this.maxChain, this.chain);
+    for (i = 0; i < groups.length; i++) {
+      var gr = groups[i], cx = 0, cy = 0;
+      for (j = 0; j < gr.length; j++) { gr[j].pop = 0; gr[j].vy = -20; cx += gr[j].x; cy += gr[j].y; }
+      var pts = (30 * gr.length + 20 * Math.max(0, gr.length - 3)) * this.chain;
+      this.score += pts; this.pops += gr.length;
+      cx /= gr.length; cy /= gr.length;
+      this.popups.push({ x: cx, y: cy - 10, text: '+' + pts + (this.chain > 1 ? '  ' + this.chain + 'れんさ' : ''), life: 1.2, big: this.chain > 1 });
+      if (this.ev.pop) this.ev.pop(gr.length, this.chain, pts, cx, cy);
+    }
+    this.lastPop = this.t + POP_TIME;
+  };
+
+  P.checkOver = function (dt) {
+    if (this.over) return;
+    this.warnWater = Math.max(0, Math.min(1, 1 - (this.level - RIM) / 40));
+    if (this.level <= RIM) { this.end('water'); return; }
+    for (var i = 0; i < this.toys.length; i++) {
+      var a = this.toys[i];
+      if (a.pop < 0 && a.age > DANGER_AGE && a.y - a.r < RIM) {
+        a.danger += dt;
+        if (a.danger >= DANGER_T) { this.end('stack'); return; }
+      } else a.danger = 0;
+    }
+  };
+  P.maxDanger = function () { var m = 0; for (var i = 0; i < this.toys.length; i++) m = Math.max(m, this.toys[i].danger); return m; };
+  P.end = function (reason) { this.over = reason; this.overT = this.t; if (this.ev.over) this.ev.over(reason); };
+
+  /* ---------------- 描画 ---------------- */
+  function tubPath(c, x0, y0, x1, y1, rb) {
+    c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.lineTo(x1, y1 - rb);
+    c.quadraticCurveTo(x1, y1, x1 - rb, y1); c.lineTo(x0 + rb, y1); c.quadraticCurveTo(x0, y1, x0, y1 - rb); c.closePath();
+  }
+
+  P.render = function (c, opt) {
+    opt = opt || {};
+    var t = this.t, i;
+    // タイルの壁
+    if (opt.bg !== false) {
+    c.fillStyle = '#DDF1F4'; c.fillRect(0, 0, W, 700);
+    c.strokeStyle = '#C3E2E8'; c.lineWidth = 2;
+    c.beginPath();
+    for (var gy = 10; gy < 700; gy += 36) { c.moveTo(0, gy); c.lineTo(W, gy); }
+    for (var gx = 0; gx <= W; gx += 36) { c.moveTo(gx, 0); c.lineTo(gx, 700); }
+    c.stroke();
+    // 床
+    c.fillStyle = '#BFDDE3'; c.fillRect(0, FLOOR + 22, W, 100);
+    }
+    // 足
+    c.fillStyle = '#F5C21B'; c.strokeStyle = T.INK; c.lineWidth = 3;
+    [TL + 22, TR - 22].forEach(function (fx) { c.beginPath(); c.ellipse(fx, FLOOR + 26, 14, 9, 0, 0, Math.PI * 2); c.fill(); c.stroke(); });
+    // 蛇口（右上）
+    if (opt.bg !== false) {
+    c.fillStyle = '#C9D6DE'; c.strokeStyle = T.INK; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(W + 2, RIM - 60); c.lineTo(TR - 6, RIM - 60); c.quadraticCurveTo(TR - 22, RIM - 60, TR - 22, RIM - 42);
+    c.lineTo(TR - 22, RIM - 34); c.lineTo(TR - 8, RIM - 34); c.lineTo(TR - 8, RIM - 44); c.lineTo(W + 2, RIM - 44); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#F0604F'; c.beginPath(); c.arc(W - 14, RIM - 66, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (this.faucet > 0) {
+      c.fillStyle = 'rgba(79,195,221,.7)'; c.fillRect(TR - 19, RIM - 34, 8, this.level - RIM + 34);
+    }
+    }
+    // 湯ぶねの外側
+    c.fillStyle = '#FFFFFF'; c.strokeStyle = T.INK; c.lineWidth = 4;
+    tubPath(c, TL - 16, RIM - 6, TR + 16, FLOOR + 16, 46); c.fill(); c.stroke();
+    // 内側
+    var gi = c.createLinearGradient(0, RIM, 0, FLOOR);
+    gi.addColorStop(0, '#E9F5F7'); gi.addColorStop(1, '#CFE6EC');
+    c.fillStyle = gi; tubPath(c, TL, RIM, TR, FLOOR, 30); c.fill();
+    // 狙いの線と持っているおもちゃ
+    if (opt.held != null && !this.over) {
+      var hx = this.clampX(this.aimX, opt.held);
+      c.strokeStyle = this.aiming ? 'rgba(36,56,74,.45)' : 'rgba(36,56,74,.2)'; c.lineWidth = 2; c.setLineDash([5, 7]);
+      c.beginPath(); c.moveTo(hx, HOLD_Y + 30); c.lineTo(hx, this.level); c.stroke(); c.setLineDash([]);
+      var rdy = this.cool <= 0 ? 1 : 0.4;
+      c.globalAlpha = rdy;
+      T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 2, null, Math.sin(t * 2) * 0.06);
+      c.globalAlpha = 1;
+    }
+    // おもちゃ
+    for (i = 0; i < this.toys.length; i++) {
+      var a = this.toys[i], sc = 1;
+      if (a.pop >= 0) sc = 1 + a.pop / POP_TIME * 0.25;
+      c.globalAlpha = a.pop >= 0 ? Math.max(0, 1 - a.pop / POP_TIME) : 1;
+      T.draw(c, a.type, a.x, a.y, a.r, a.a, sc);
+      c.globalAlpha = 1;
+      if (a.danger > 0) { // 残り時間の輪
+        c.strokeStyle = '#F0604F'; c.lineWidth = 5;
+        c.beginPath(); c.arc(a.x, a.y, a.r + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - a.danger / DANGER_T)); c.stroke();
+      }
+    }
+    // お湯（おもちゃの上に半透明で重ねる）
+    c.save(); tubPath(c, TL, RIM - 200, TR, FLOOR, 30); c.clip();
+    c.beginPath(); c.moveTo(TL, FLOOR + 2);
+    for (var x = TL; x <= TR; x += 6) c.lineTo(x, this.surfaceAt(x));
+    c.lineTo(TR, FLOOR + 2); c.closePath();
+    var gw = c.createLinearGradient(0, this.level, 0, FLOOR);
+    gw.addColorStop(0, 'rgba(92,200,226,.50)'); gw.addColorStop(1, 'rgba(40,150,190,.62)');
+    c.fillStyle = gw; c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 3;
+    c.beginPath(); for (x = TL; x <= TR; x += 6) { var sy = this.surfaceAt(x); if (x === TL) c.moveTo(x, sy); else c.lineTo(x, sy); } c.stroke();
+    c.restore();
+    // ふち（ここより上はだめ）
+    var warn = Math.max(this.warnWater, Math.min(1, this.maxDanger() / 1.0));
+    c.fillStyle = '#FFFFFF'; c.strokeStyle = T.INK; c.lineWidth = 4;
+    c.beginPath(); c.roundRect ? c.roundRect(TL - 22, RIM - 12, TUBW + 44, 14, 7) : c.rect(TL - 22, RIM - 12, TUBW + 44, 14); c.fill(); c.stroke();
+    var pulse = warn > 0 ? 0.45 + 0.55 * Math.abs(Math.sin(t * 7)) : 0.5;
+    c.strokeStyle = warn > 0 ? 'rgba(240,96,79,' + pulse + ')' : 'rgba(240,96,79,.45)';
+    c.lineWidth = warn > 0 ? 4 : 2; c.setLineDash([8, 6]);
+    c.beginPath(); c.moveTo(TL + 2, RIM + 2); c.lineTo(TR - 2, RIM + 2); c.stroke(); c.setLineDash([]);
+    // あわ
+    for (i = 0; i < this.bubbles.length; i++) {
+      var q = this.bubbles[i];
+      c.globalAlpha = Math.min(1, q.life * 1.5);
+      c.fillStyle = 'rgba(255,255,255,.55)'; c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 2;
+      c.beginPath(); c.arc(q.x, q.y, q.r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(q.x - q.r * 0.35, q.y - q.r * 0.35, q.r * 0.25, 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1;
+    // 点数
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (i = 0; i < this.popups.length; i++) {
+      var u = this.popups[i];
+      c.globalAlpha = Math.min(1, u.life * 2);
+      c.font = '900 ' + (u.big ? 24 : 20) + 'px "Hiragino Sans","Noto Sans JP",sans-serif';
+      c.lineWidth = 5; c.strokeStyle = '#fff'; c.strokeText(u.text, u.x, u.y);
+      c.fillStyle = u.big ? '#E0471F' : T.INK; c.fillText(u.text, u.x, u.y);
+    }
+    c.globalAlpha = 1;
+  };
+
+  window.OfuroSim = {
+    Sim: Sim, rng: rng, hashStr: hashStr, segArea: segArea, typesFor: typesFor,
+    W: W, TL: TL, TR: TR, FLOOR: FLOOR, RIM: RIM, HOLD_Y: HOLD_Y, VIEW_TOP: VIEW_TOP, VIEW_H: VIEW_H, TUBW: TUBW,
+    DANGER_T: DANGER_T
+  };
+})();
