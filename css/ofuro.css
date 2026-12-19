@@ -187,3 +187,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .warn.info { background: var(--o-ink); box-shadow: 0 3px 0 #0f1f2c; }
 .warn.good { background: #1E9E55; box-shadow: 0 3px 0 #13703b; font-size: 22px; }
 .res-reason.good { color: #1E9E55; font-size: 20px; }
+
+/* 手ざわり：あわになったときの 水面のきらめき・れんさの湯気と ぬくもり（見た目だけ・湯ぶねの上に重ねる） */
+.stage #fx, .stage #fxw { position: absolute; left: 0; top: 0; pointer-events: none; }
+.stage #fxw { mix-blend-mode: soft-light; }

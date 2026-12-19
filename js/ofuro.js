@@ -89,7 +89,7 @@
   var events = {
     plop: function (a, k) { SND.plop(k); },
     drop: function () { SND.drop(); },
-    pop: function (n, chain) { SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
+    pop: function (n, chain, pts, x, y) { fxPop(n, chain, x, y); SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
     faucet: function () { SND.faucet(); },
     over: function (why) {
       if (why === 'clear') { SND.best(); showWarn('クリア！', 0, 'good'); kyuSay('クリア！ いいおふろ〜', { pos: 'top', ms: 1500 }); }
@@ -112,7 +112,7 @@
     }
     if (window.__ofuroSeed) seed = window.__ofuroSeed >>> 0;
     sim = new S.Sim({ seed: seed, events: events, rules: mode === 'stage' ? STG.rules(stageNo - 1) : null });
-    held = false; warned = 0;
+    held = false; warned = 0; fxClear();
     $('mode-tag').textContent = mode === 'daily' ? '今日の1回 ' + jstDate().slice(5).replace('-', '/') : mode === 'stage' ? '' : 'エンドレス';
     $('warn').className = 'warn';
     $('goalbar').hidden = mode !== 'stage';
@@ -186,6 +186,10 @@
     cv.style.width = Math.round(S.W * s) + 'px'; cv.style.height = Math.round(S.VIEW_H * s) + 'px';
     cv.width = Math.round(S.W * s * dpr); cv.height = Math.round(S.VIEW_H * s * dpr);
     view.s = s; view.dpr = dpr;
+    [fxc, fwc].forEach(function (f) {
+      f.style.width = cv.style.width; f.style.height = cv.style.height; f.width = cv.width; f.height = cv.height;
+      f.style.left = cv.offsetLeft + 'px'; f.style.top = cv.offsetTop + 'px';
+    });
     // 湯ぶねのまわりにも同じタイルを続ける
     var cw = S.W * s, ch = S.VIEW_H * s, left = (w - cw) / 2, top = (h - ch) / 2;
     st.style.backgroundSize = (36 * s) + 'px ' + (36 * s) + 'px';
@@ -269,6 +273,7 @@
       while (acc >= STEP && n < 14) { sim.step(STEP); acc -= STEP; n++; }
       if (n >= 14) acc = 0;
       drawPlay();
+      drawFx(dt);
       updateHud();
       // 注意の表示
       var md = sim.maxDanger();
@@ -287,6 +292,94 @@
     cx.setTransform(k, 0, 0, k, 0, -S.VIEW_TOP * k);
     sim.render(cx, { held: sim.over ? null : sim.current() });
   }
+  /* ---------- 手ざわり（見た目だけ）：あわ → 水面が きらっ・れんさ → 湯気と ほんのり あたたかい色 ---------- */
+  var fxc = $('fx'), fxx = fxc.getContext('2d'), fwc = $('fxw'), fwx = fwc.getContext('2d');
+  var FX = { glints: [], rings: [], steam: [], warm: 0, warmMax: 0, pops: 0, chains: 0 };
+  var WARM_T = 2.4; // ぬくもりが 消えるまでの秒
+  function reducedMotion() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  function fxClear() { FX.glints.length = 0; FX.rings.length = 0; FX.steam.length = 0; FX.warm = 0; FX.warmMax = 0; if (fxc.width) { fxx.clearRect(0, 0, fxc.width, fxc.height); fwx.clearRect(0, 0, fwc.width, fwc.height); } }
+  function fxPop(n, chain, x, y) {
+    if (!sim) return;
+    var still = reducedMotion(), i, gx;
+    x = Math.max(S.TL + 10, Math.min(S.TR - 10, x == null ? S.W / 2 : x));
+    FX.pops++;
+    FX.rings.push({ x: x, t: 0, life: 0.9, w: 40 + n * 6 });
+    for (i = 0; i < 7 + Math.min(5, n); i++) {
+      gx = x + (i - 3) * 13 + (i * 37 % 9) - 4;
+      if (gx < S.TL + 6 || gx > S.TR - 6) continue;
+      FX.glints.push({ x: gx, t: -i * 0.035, life: 0.8, s: 8 + (i * 7 % 6), vx: still ? 0 : (gx - x) * 0.9 });
+    }
+    if (chain > 1) {
+      FX.chains++;
+      for (i = 0; i < Math.min(12, 3 + chain * 2); i++) {
+        gx = Math.max(S.TL + 14, Math.min(S.TR - 14, x + (i % 2 ? 1 : -1) * (8 + i * 11)));
+        FX.steam.push({ x: gx, t: -i * 0.07, life: 1.6, r: 10 + (i * 5 % 9), drift: ((i * 13) % 7 - 3) * 4 });
+      }
+      FX.warmMax = Math.min(0.9, 0.55 + 0.1 * chain);
+      FX.warm = WARM_T;
+    }
+  }
+  function star4(c, x, y, s) {
+    c.beginPath(); c.moveTo(x, y - s); c.quadraticCurveTo(x, y, x + s, y); c.quadraticCurveTo(x, y, x, y + s);
+    c.quadraticCurveTo(x, y, x - s, y); c.quadraticCurveTo(x, y, x, y - s); c.fill();
+  }
+  function drawFx(dt) {
+    var c = fxx, k = view.s * view.dpr, still = reducedMotion(), i, a, p;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, fxc.width, fxc.height);
+    if (FX.wDrawn) { fwx.setTransform(1, 0, 0, 1, 0, 0); fwx.clearRect(0, 0, fwc.width, fwc.height); FX.wDrawn = false; }
+    if (!sim || (!FX.glints.length && !FX.rings.length && !FX.steam.length && FX.warm <= 0)) return;
+    c.setTransform(k, 0, 0, k, 0, -S.VIEW_TOP * k);
+    // ほんのり あたたかい色（お湯の中だけ・だんだん消える。soft-light で 下の水色に なじませる）
+    if (FX.warm > 0) {
+      FX.warm = Math.max(0, FX.warm - dt);
+      FX.wDrawn = true;
+      c = fwx; c.setTransform(k, 0, 0, k, 0, -S.VIEW_TOP * k);
+      a = FX.warmMax * Math.min(1, FX.warm / (WARM_T * 0.7));
+      c.save(); c.beginPath(); c.moveTo(S.TL, S.FLOOR);
+      for (var x = S.TL; x <= S.TR; x += 6) c.lineTo(x, sim.surfaceAt(x));
+      c.lineTo(S.TR, S.FLOOR - 30); c.quadraticCurveTo(S.TR, S.FLOOR, S.TR - 30, S.FLOOR); c.lineTo(S.TL + 30, S.FLOOR); c.quadraticCurveTo(S.TL, S.FLOOR, S.TL, S.FLOOR - 30);
+      c.closePath();
+      var g = c.createLinearGradient(0, sim.level, 0, S.FLOOR);
+      g.addColorStop(0, 'rgba(255,150,60,' + a.toFixed(3) + ')'); g.addColorStop(0.5, 'rgba(255,120,90,' + (a * 0.7).toFixed(3) + ')'); g.addColorStop(1, 'rgba(255,110,110,' + (a * 0.35).toFixed(3) + ')');
+      c.fillStyle = g; c.fill(); c.restore();
+      c = fxx;
+    }
+    // 水面の きらめき（光の すじ が 左右に広がる）
+    for (i = FX.rings.length - 1; i >= 0; i--) {
+      p = FX.rings[i]; p.t += dt; if (p.t >= p.life) { FX.rings.splice(i, 1); continue; }
+      var q = p.t / p.life, half = still ? p.w * 0.5 : p.w * (0.3 + q * 1.1);
+      c.globalAlpha = (1 - q) * 0.95; c.strokeStyle = '#FFF6C8'; c.shadowColor = 'rgba(255,200,80,.8)'; c.shadowBlur = 6; c.lineWidth = still ? 3 : 4 - q * 2; c.lineCap = 'round';
+      c.beginPath();
+      for (var xx = Math.max(S.TL, p.x - half), first = true; xx <= Math.min(S.TR, p.x + half); xx += 4) {
+        var yy = sim.surfaceAt(xx) - 1; if (first) { c.moveTo(xx, yy); first = false; } else c.lineTo(xx, yy);
+      }
+      c.stroke();
+    }
+    // きらっと光る 星
+    c.fillStyle = '#FFFBE0';
+    for (i = FX.glints.length - 1; i >= 0; i--) {
+      p = FX.glints[i]; p.t += dt; if (p.t >= p.life) { FX.glints.splice(i, 1); continue; }
+      if (p.t < 0) continue;
+      q = p.t / p.life; p.x += p.vx * dt;
+      var sz = p.s * (still ? 1 : Math.sin(Math.min(1, q * 1.4) * Math.PI));
+      c.globalAlpha = still ? (1 - q) : Math.min(1, (1 - q) * 1.6);
+      c.shadowColor = 'rgba(255,184,40,.95)'; c.shadowBlur = 8;
+      star4(c, p.x, sim.surfaceAt(p.x) - 3 - (still ? 0 : q * 6), Math.max(0.5, sz));
+    }
+    c.shadowBlur = 0;
+    // 湯気（れんさのとき・ふわっと上がって消える）
+    for (i = FX.steam.length - 1; i >= 0; i--) {
+      p = FX.steam[i]; p.t += dt; if (p.t >= p.life) { FX.steam.splice(i, 1); continue; }
+      if (p.t < 0) continue;
+      q = p.t / p.life;
+      var sy = sim.surfaceAt(p.x) - 6 - (still ? 10 : q * 90), sx = p.x + (still ? 0 : Math.sin(q * 3 + p.drift) * 6 + p.drift * q);
+      c.globalAlpha = (still ? 0.45 : 0.55) * Math.sin(Math.min(1, q * 1.2) * Math.PI) ;
+      c.fillStyle = '#FFFFFF'; c.shadowColor = 'rgba(110,140,160,.45)'; c.shadowBlur = 10;
+      c.beginPath(); c.arc(sx, sy, p.r * (still ? 1 : 0.7 + q * 0.8), 0, Math.PI * 2); c.fill();
+    }
+    c.globalAlpha = 1; c.shadowBlur = 0;
+  }
+
   function snapshot() {
     drawPlay();
     var c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
@@ -514,6 +607,7 @@
     stars: starsMap, totalStars: totalStars, unlocked: unlocked, result: function () { return lastResult; },
     jstDate: jstDate, dailySeed: dailySeed, best: best, makeCard: function () { return makeCard(); },
     place: function (type, x, y) { return sim.add(type, x, y); },
+    fx: function () { return { glints: FX.glints.length, rings: FX.rings.length, steam: FX.steam.length, warm: +(FX.warm > 0 ? FX.warmMax * Math.min(1, FX.warm / (WARM_T * 0.7)) : 0).toFixed(3), pops: FX.pops, chains: FX.chains, moving: FX.glints.some(function (g) { return g.vx !== 0; }) }; },
     addWater: function (h) { sim.base += h * S.TUBW; },
     seq: function (n) { var s = new S.Sim({ seed: sim ? sim.seed : 1 }); var out = s.queue.slice(); for (var i = 0; i < n; i++) { s.queue.shift(); s.drops++; s.queue.push(s.pick()); out.push(s.queue[1]); } return out.slice(0, n); }
   };
