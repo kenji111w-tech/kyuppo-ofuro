@@ -191,3 +191,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* 手ざわり：あわになったときの 水面のきらめき・れんさの湯気と ぬくもり（見た目だけ・湯ぶねの上に重ねる） */
 .stage #fx, .stage #fxw { position: absolute; left: 0; top: 0; pointer-events: none; }
 .stage #fxw { mix-blend-mode: soft-light; }
+
+/* 音楽（BGM）の オンオフ：遊び方・音・BGM の 3つを 1行に */
+#scr-title .sub-actions { grid-template-columns: repeat(3, 1fr); }
+:root[data-kyu-theme] #scr-title .sub-actions .btn, #scr-title .sub-actions .btn { white-space: nowrap; letter-spacing: 0; padding-left: 4px; padding-right: 4px; }

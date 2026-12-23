@@ -11,7 +11,7 @@
     get: function (k, d) { try { var v = localStorage.getItem('ofuro.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem('ofuro.' + k, JSON.stringify(v)); } catch (e) {} }
   };
-  var settings = Object.assign({ mute: false, tutDone: false }, store.get('settings', {}));
+  var settings = Object.assign({ mute: false, bgm: true, tutDone: false }, store.get('settings', {}));
   function saveSettings() { store.set('settings', settings); }
   function best() { return +store.get('best', 0) || 0; }
   /* ステージの★（ofuro.stars = {"1":3,"2":1,...}。クリアしたステージだけ入る） */
@@ -38,6 +38,7 @@
     if (name === 'play') fit();
     if (name === 'title') { fitHero(); refreshTitle(); }
     if (name === 'select') renderSelect();
+    bgmSync();
   }
 
   /* ---------- 音 ---------- */
@@ -47,11 +48,32 @@
     $('btn-sound').setAttribute('aria-pressed', String(!settings.mute));
     $('btn-sound2').textContent = settings.mute ? '消音' : '音';
     $('btn-sound2').classList.toggle('off', settings.mute);
+    bgmSync();
   }
   function toggleMute() { settings.mute = !settings.mute; saveSettings(); applyMute(); if (!settings.mute) SND.tap(); }
   $('btn-sound').onclick = toggleMute;
   $('btn-sound2').onclick = toggleMute;
-  applyMute();
+
+  /* ---------- 音楽（BGM）：「あわあわ バスタイム」（audio/bath.m4a・オリジナル） ----------
+     タイトル・ステージえらび・おふろ（遊んでいる 間）で 同じ曲が つづく。結果の 画面では しずかに 消える。
+     「音 オフ」（ぜんぶ 消す）でも「BGM オフ」でも 鳴らない。遊び方を 開いている 間は 小さく */
+  var MUS = window.KyuMusic ? window.KyuMusic.create({
+    tracks: { bath: { url: 'audio/bath.m4a', len: 60.952 } }, vol: 0.18, ctx: SND.ctx
+  }) : null;
+  function bgmSync() {
+    if (!MUS) return;
+    MUS.setEnabled(!settings.mute && settings.bgm !== false);
+    MUS.setTrack(cur === 'result' ? null : 'bath');
+    var t = $('tut'); MUS.duck(!!(t && !t.hidden));
+  }
+  function applyBgm() {
+    var on = settings.bgm !== false;
+    $('btn-bgm').textContent = on ? 'BGM オン' : 'BGM オフ';
+    $('btn-bgm').setAttribute('aria-pressed', String(on));
+    bgmSync();
+  }
+  $('btn-bgm').onclick = function () { settings.bgm = settings.bgm === false; saveSettings(); applyBgm(); SND.tap(); };
+  applyMute(); applyBgm();
 
   /* ---------- タイトル ---------- */
   function refreshTitle() {
@@ -427,12 +449,12 @@
   var tutStep = 0, tutThen = null, tutT0 = 0, tutRaf = 0;
   function openTutorial(then) {
     tutStep = 0; tutThen = then || null;
-    $('tut').hidden = false;
+    $('tut').hidden = false; bgmSync();
     renderTut();
     cancelAnimationFrame(tutRaf); tutT0 = performance.now(); tutRaf = requestAnimationFrame(drawTut);
   }
   function closeTutorial(go) {
-    $('tut').hidden = true; cancelAnimationFrame(tutRaf);
+    $('tut').hidden = true; cancelAnimationFrame(tutRaf); bgmSync();
     settings.tutDone = true; saveSettings();
     var f = tutThen; tutThen = null;
     if (go) { if (f === 'select') show('select'); else start(f || 'normal'); }
@@ -603,6 +625,7 @@
 
   /* ---------- テスト用の入口 ---------- */
   window.__ofuro = {
+    music: function () { return MUS ? MUS.info() : null; },
     sim: function () { return sim; }, screen: function () { return cur; }, start: start, finish: finish,
     stars: starsMap, totalStars: totalStars, unlocked: unlocked, result: function () { return lastResult; },
     jstDate: jstDate, dailySeed: dailySeed, best: best, makeCard: function () { return makeCard(); },
