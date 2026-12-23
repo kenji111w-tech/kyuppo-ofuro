@@ -95,8 +95,21 @@
     if (!MUS) return;
     MUS.setEnabled(!settings.mute && settings.bgm !== false);
     MUS.setTrack(cur === 'result' ? null : 'bath');
-    var t = $('tut'); MUS.duck(!!(t && !t.hidden));
+    var t = $('tut'); MUS.duck(!!((t && !t.hidden) || performance.now() < fanfareT || (cur === 'play' && sim && sim.over && sim.over !== 'clear')));
   }
+  /* ファンファーレ（クリア・自己ベスト）の 間は 曲を 小さく（2.3 秒・設定書 v1） */
+  var fanfareT = 0;
+  function fanfare() { fanfareT = performance.now() + 2300; bgmSync(); setTimeout(bgmSync, 2350); }
+  /* キュッポ（設定書 v1 の 共通リグ）：SVG を <img> で（番号の「1」が 文字に まざらない）。towel＝頭に タオル */
+  function kyuImgTag(name, size, towel) {
+    var R = window.KyuppoRig; if (!R) return '';
+    var svg = R.svg(name, { size: size });
+    if (towel) svg = svg.replace('</svg>', '<g stroke="#5A3E2B" stroke-width="3" stroke-linejoin="round"><path d="M30 26 Q60 2 90 26 Q92 36 84 38 Q60 26 36 38 Q28 36 30 26Z" fill="#FFFFFF"/><path d="M78 30 Q96 24 104 36 Q98 44 88 40Z" fill="#FFFFFF"/></g><path d="M44 22 Q60 12 76 22" stroke="#9AD6EA" stroke-width="3" fill="none" stroke-linecap="round"/></svg>');
+    return '<img alt="" width="' + size + '" height="' + Math.round(size * 124 / 132) + '" src="data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) + '">';
+  }
+  window.__ofuroKyu = kyuImgTag;
+  if ($('kw-mark')) $('kw-mark').innerHTML = kyuImgTag('normal', 21);
+  if ($('hero-kyu')) $('hero-kyu').innerHTML = kyuImgTag('happy', 74, true);
   function applyBgm() {
     var on = settings.bgm !== false;
     $('btn-bgm').textContent = on ? 'BGM オン' : 'BGM オフ';
@@ -136,7 +149,7 @@
       }
       var st = starsOf(n), lk = !unlocked(n), cls = lk ? 'lock' : st ? 'clear' : n === nx ? 'next' : '';
       var star = st ? '★★★'.slice(0, st) + '<span class="no">' + '★★★'.slice(st) + '</span>' : '';
-      html += '<button class="' + cls + '" data-n="' + n + '"' + (lk ? ' aria-disabled="true"' : '') + ' aria-label="ステージ' + n + (st ? ' ★' + st : lk ? ' まだ' : '') + '">' + n + '<i>' + star + '</i></button>';
+      html += '<button class="' + cls + '" data-n="' + n + '"' + (lk ? ' aria-disabled="true"' : '') + ' aria-label="ステージ' + n + (st ? ' ★' + st : lk ? ' まだ' : '') + '">' + n + '<i>' + star + '</i>' + (n === nx && !lk ? '<span class="sel-kyu" aria-hidden="true">' + kyuImgTag('normal', 34, true) + '</span>' : '') + '</button>';
     }
     $('sel-grid').innerHTML = html + '</div>';
     $('sel-stars').textContent = '★ ' + totalStars();
@@ -171,8 +184,8 @@
     pop: function (n, chain, pts, x, y) { fxPop(n, chain, x, y); SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
     faucet: function () { SND.faucet(); },
     over: function (why) {
-      if (why === 'clear') { SND.best(); showWarn('クリア！', 0, 'good'); kyuSay('クリア！ いいおふろ〜', { pos: 'top', ms: 1500 }); }
-      else SND.over();
+      if (why === 'clear') { SND.best(); fanfare(); showWarn('クリア！', 0, 'good'); kyuSay('クリア！ いいおふろ〜', { pos: 'top', ms: 1500 }); }
+      else { SND.over(); bgmSync(); }
       endTimer = setTimeout(function () { finish(why); }, why === 'clear' ? 1100 : 900);
     }
   };
@@ -222,7 +235,7 @@
     try { lastResult.snap = snapshot(); } catch (e) { lastResult.snap = null; }
     renderResult();
     show('result');
-    if (nb) setTimeout(function () { SND.best(); }, 450);
+    if (nb) setTimeout(function () { if (cur === 'result') { SND.best(); fanfare(); } }, 450);
     if (why !== 'clear') kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : why === 'drops' ? 'おもちゃが なくなっちゃった！ もう一回？' : why === 'chick' ? 'ひよこが 出ちゃった！ 山を 低くしよう' : 'はみ出しちゃった！ つぎはいける');
   }
 
@@ -252,6 +265,10 @@
       : '<div><b>' + r.drops + '</b><span>落とした</span></div><div><b>' + r.pops + '</b><span>あわにした</span></div><div><b>' + r.maxChain + '</b><span>最大れんさ</span></div><div><b>' + r.best + '</b><span>自己ベスト</span></div>';
     $('btn-retry').textContent = stg ? (r.why === 'clear' ? (r.stage < STG.COUNT ? 'つぎのステージ' : 'もう一回') : 'もう一回') : r.mode === 'daily' ? 'エンドレスで もう一回' : 'もう一回';
     $('btn-select').hidden = !stg; $('btn-title').hidden = stg;
+    // 結果の キュッポ（頭に タオル）：★3／自己ベスト＝えっへん・クリア／A 以上＝うれしい・中断＝ふつう・ほか＝ウインク（つぎは いける）
+    var kf = (stg && r.why === 'clear' && r.stars >= 3) || r.newBest ? 'proud' : (stg && r.why === 'clear') || (!stg && (rk[0] === 'S' || rk[0] === 'A')) ? 'happy' : r.why === 'quit' ? 'normal' : 'wink';
+    var rk2 = $('res-kyu'); rk2.innerHTML = kyuImgTag(kf, 92, true); rk2.setAttribute('data-face', kf);
+    rk2.className = 'res-kyu' + (kf === 'proud' || kf === 'happy' ? ' cheer' : '');
   }
   function starText(k) { return '★★★'.slice(0, k) + '<s>' + '★★★'.slice(k) + '</s>'; }
   function reasonText(w) {

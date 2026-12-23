@@ -399,6 +399,15 @@
   P.end = function (reason) { this.over = reason; this.overT = this.t; if (this.ev.over) this.ev.over(reason); };
 
   /* ---------------- 描画 ---------------- */
+  /* 顔（見た目だけ。設定書 v1）：あわに なる＝うれしい（3つ以上＝わくわく は れんさの とき）・ふちから はみ出しそう＝こまった・
+     おしまい（はみ出し・ひよこ・お湯）＝びっくり・クリア＝うれしい・ふだん＝ふつう（3.8 秒ごとに まばたき） */
+  function toyMood(a, i, t, over) {
+    if (a.pop >= 0) return 'happy';
+    if (over === 'clear') return 'happy';
+    if (over) return 'surprised';
+    if (a.danger > 0) return 'worried';
+    return ((t + i * 0.83) % 3.8) < 0.14 ? 'blink' : 'normal';
+  }
   function tubPath(c, x0, y0, x1, y1, rb) {
     c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y0); c.lineTo(x1, y1 - rb);
     c.quadraticCurveTo(x1, y1, x1 - rb, y1); c.lineTo(x0 + rb, y1); c.quadraticCurveTo(x0, y1, x0, y1 - rb); c.closePath();
@@ -409,14 +418,26 @@
     var t = this.t, i;
     // タイルの壁
     if (opt.bg !== false) {
+    // 設定書 v1 の 磨き：タイルに 左上の 光（ぽってり）・ところどころ 色ちがいの タイル・下は 腰の 帯
     c.fillStyle = '#DDF1F4'; c.fillRect(0, 0, W, 700);
-    c.strokeStyle = '#C3E2E8'; c.lineWidth = 2;
+    c.fillStyle = '#CFEAF0';
+    for (var ty = 10; ty < 700; ty += 36) for (var tx = 0; tx < W; tx += 36) { if (((tx / 36) * 7 + (ty - 10) / 36 * 3) % 11 === 0) c.fillRect(tx, ty, 36, 36); }
+    c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 2;
     c.beginPath();
-    for (var gy = 10; gy < 700; gy += 36) { c.moveTo(0, gy); c.lineTo(W, gy); }
-    for (var gx = 0; gx <= W; gx += 36) { c.moveTo(gx, 0); c.lineTo(gx, 700); }
+    for (var gy = 12; gy < 700; gy += 36) { c.moveTo(0, gy); c.lineTo(W, gy); }
+    for (var gx = 2; gx <= W; gx += 36) { c.moveTo(gx, 0); c.lineTo(gx, 700); }
     c.stroke();
+    c.strokeStyle = '#BCDDE5'; c.lineWidth = 2;
+    c.beginPath();
+    for (gy = 10; gy < 700; gy += 36) { c.moveTo(0, gy); c.lineTo(W, gy); }
+    for (gx = 0; gx <= W; gx += 36) { c.moveTo(gx, 0); c.lineTo(gx, 700); }
+    c.stroke();
+    // 腰の 帯（お湯の 色の タイル）
+    c.fillStyle = '#A8D8E6'; c.fillRect(0, FLOOR - 70, W, 8);
+    c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(0, FLOOR - 70, W, 2);
     // 床
     c.fillStyle = '#BFDDE3'; c.fillRect(0, FLOOR + 22, W, 100);
+    c.fillStyle = 'rgba(255,255,255,.35)'; for (var fx0 = 0; fx0 < W; fx0 += 48) c.fillRect(fx0 + 2, FLOOR + 24, 44, 3);
     }
     // 足
     c.fillStyle = '#F5C21B'; c.strokeStyle = T.INK; c.lineWidth = 3;
@@ -435,6 +456,7 @@
     // 湯ぶねの外側
     c.fillStyle = '#FFFFFF'; c.strokeStyle = T.INK; c.lineWidth = 4;
     tubPath(c, TL - 16, RIM - 6, TR + 16, FLOOR + 16, 46); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(200,225,235,.55)'; c.fillRect(TR + 2, RIM + 30, 8, FLOOR - RIM - 60);   // 右の かげ
     // 内側
     var gi = c.createLinearGradient(0, RIM, 0, FLOOR);
     gi.addColorStop(0, '#E9F5F7'); gi.addColorStop(1, '#CFE6EC');
@@ -442,11 +464,11 @@
     // 狙いの線と持っているおもちゃ
     if (opt.held != null && !this.over) {
       var hx = this.clampX(this.aimX, opt.held);
-      c.strokeStyle = this.aiming ? 'rgba(36,56,74,.45)' : 'rgba(36,56,74,.2)'; c.lineWidth = 2; c.setLineDash([5, 7]);
+      c.strokeStyle = this.aiming ? 'rgba(90,62,43,.45)' : 'rgba(90,62,43,.2)'; c.lineWidth = 2; c.setLineDash([5, 7]);
       c.beginPath(); c.moveTo(hx, HOLD_Y + 30); c.lineTo(hx, this.level); c.stroke(); c.setLineDash([]);
       var rdy = this.cool <= 0 ? 1 : 0.4;
       c.globalAlpha = rdy;
-      T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 1, this.rOf(opt.held), Math.sin(t * 2) * 0.03);
+      T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 1, this.rOf(opt.held), Math.sin(t * 2) * 0.03, 1, this.aiming ? 'focused' : ((t + 0.4) % 3.8) < 0.14 ? 'blink' : 'normal');
       if (this.plugAt(0)) T.drawPlug(c, hx, HOLD_Y, this.rOf(opt.held));
       c.globalAlpha = 1;
     }
@@ -457,7 +479,7 @@
       var a = this.toys[i], sc = 1;
       if (a.pop >= 0) sc = 1 + a.pop / POP_TIME * 0.25;
       c.globalAlpha = a.pop >= 0 ? Math.max(0, 1 - a.pop / POP_TIME) : 1;
-      T.draw(c, a.type, a.x, a.y, a.r, a.chick ? a.a * 0.25 : a.a, sc); // ひよこは ほとんど かたむかない（顔が 見える）
+      T.draw(c, a.type, a.x, a.y, a.r, a.chick ? a.a * 0.25 : a.a, sc, toyMood(a, i, t, this.over)); // ひよこは ほとんど かたむかない（顔が 見える）
       if (a.plug) T.drawPlug(c, a.x, a.y, a.r * sc);
       c.globalAlpha = 1;
       if (a.danger > 0) { // 残り時間の輪

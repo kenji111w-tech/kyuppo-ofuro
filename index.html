@@ -16,14 +16,16 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="stylesheet" href="css/ofuro.css">
 <link rel="stylesheet" href="css/kyu-ui.css">
+<link rel="stylesheet" href="css/ofuro-art.css">
 </head>
 <body class="ofuro">
 
 <!-- タイトル -->
 <section class="screen wrap" id="scr-title">
   <div id="other-games-slot"></div>
-  <div class="hero" aria-hidden="true"><canvas id="hero-cv"></canvas></div>
+  <div class="hero" aria-hidden="true"><canvas id="hero-cv"></canvas><div class="hero-kyu" id="hero-kyu"></div></div>
   <h1 class="title-logo">キュッポの<span>おふろ</span></h1>
+  <p class="kw-credit" aria-label="KYUPPO WORKS"><span class="kw-mark" id="kw-mark" aria-hidden="true"></span>KYUPPO WORKS</p>
   <p class="lead">おもちゃを浮かべて、同じ3つで あわにする。<br>お湯があふれる前に お題をクリア！</p>
   <div class="ready-actions">
     <button class="btn primary stage-btn" id="btn-stage"><span class="d-main">ステージ</span><small id="stage-sub">★ 0 / 90</small></button>
@@ -82,6 +84,7 @@
 
 <!-- 結果 -->
 <section class="screen wrap" id="scr-result" hidden>
+  <div class="res-kyu" id="res-kyu" aria-hidden="true"></div>
   <div class="res-score">
     <div class="modetag" id="res-mode">ふつう</div>
     <div class="res-reason" id="res-reason"></div>
@@ -114,6 +117,7 @@
   </div>
 </div>
 
+<script src="js/kyuppo-rig.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/kyu-music.js"></script>
 <script src="js/toys.js"></script>

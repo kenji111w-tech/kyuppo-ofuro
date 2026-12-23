@@ -1,4 +1,7 @@
-/* キュッポのおふろ：効果音（WebAudio で その場で作る。音のファイルなし） */
+/* キュッポのおふろ：効果音（WebAudio で その場で作る。音のファイルなし）
+   設定書 v1 の 4つの 家族（master 0.45）：①UI＝短い サイン 1〜2音（tap・drop）②よい＝上がる 2〜3音（pop・chain）
+   ③こまる＝低い 1音＋ノイズ（warn・over・drain）④大きな ほめ＝ファンファーレ 1〜2秒（best。鳴る 間 BGM は 小さく）
+   plop（ちゃぽん）・faucet（じゃー）は おふろの 音（前と 同じ 考え） */
 (function () {
   'use strict';
   var ctx = null, master = null, muted = false;
@@ -7,17 +10,19 @@
     if (!ctx) {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
-      try { ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination); } catch (e) { ctx = null; return null; }
+      try {
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iOS：消音スイッチでも 鳴る
+        ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.45; master.connect(ctx.destination);
+      } catch (e) { ctx = null; return null; }
     }
     return ctx;
   }
-  // iOS：電話・ほかのアプリの音で止まったら、次のタップで戻す
+  // iOS：電話・アラーム・ほかのアプリの音で止まったら（suspended / interrupted）、次のタップで戻す
   function unlock() {
     var c = ensure(); if (!c) return;
-    if (c.state !== 'running') { try { c.resume(); } catch (e) {} }
+    if (c.state !== 'running' && !document.hidden) { try { c.resume(); } catch (e) {} }
   }
   ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) { window.addEventListener(ev, unlock, { capture: true, passive: true }); });
-  document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx && ctx.state !== 'running') { /* 次のタップで戻す */ } });
 
   function tone(freq, freq2, dur, type, vol, delay) {
     var c = ctx; if (!c || muted || c.state !== 'running') return;
@@ -61,9 +66,12 @@
     },
     drain: function () { tone(520, 150, 0.45, 'sine', 0.2); tone(390, 110, 0.5, 'triangle', 0.1, 0.08); noise(0.5, 0.1, 500, 0.05); }, // せんが ぬけて ごぼごぼ
     faucet: function () { noise(0.6, 0.08, 2200); },
-    warn: function () { tone(330, 300, 0.12, 'square', 0.06); },
-    over: function () { tone(440, 220, 0.5, 'triangle', 0.22); noise(0.5, 0.12, 700); },
-    best: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, null, 0.18, 'triangle', 0.16, i * 0.09); }); },
-    tap: function () { tone(880, 990, 0.05, 'sine', 0.08); }
+    warn: function () { tone(311, 277, 0.16, 'triangle', 0.12); noise(0.08, 0.05, 700); },
+    over: function () { tone(392, 175, 0.55, 'triangle', 0.22); noise(0.5, 0.1, 700); },
+    best: function () {   // ファンファーレ 1.4 秒
+      [[784, 0], [988, 0.1], [1175, 0.2], [1568, 0.32]].forEach(function (a) { tone(a[0], null, 0.22, 'triangle', 0.16, a[1]); });
+      [784, 988, 1175].forEach(function (f) { tone(f, null, 0.9, 'sine', 0.06, 0.5); tone(f * 2, null, 0.7, 'triangle', 0.03, 0.5); });
+    },
+    tap: function () { tone(880, null, 0.05, 'sine', 0.09); tone(1319, null, 0.06, 'sine', 0.06, 0.045); }
   };
 })();

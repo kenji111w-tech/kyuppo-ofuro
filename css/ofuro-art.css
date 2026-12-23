@@ -1,0 +1,32 @@
+/* キュッポのおふろ：設定書 v1（KYUPPO WORKS・カジュアル＝明るい）の 磨き。kyu-ui.css の あとに 読む */
+:root[data-kyu-theme] .title-logo { color: #3A2630; }
+:root[data-kyu-theme] .title-logo span { -webkit-text-stroke: 2px #3A2630; filter: drop-shadow(0 4px 0 rgba(58,38,48,.25)); }
+.kw-credit { margin: -4px 0 0; display: flex; align-items: center; justify-content: center; gap: 7px; font: 900 11px/1 var(--kyu-font, system-ui); letter-spacing: .14em; color: #5A3E2B; opacity: .85; }
+.kw-mark { width: 24px; height: 24px; border-radius: 50%; background: #F5C21B; border: 2px solid #3A2630; display: grid; place-items: center; overflow: hidden; }
+.kw-mark img { width: 21px; height: auto; margin-top: 2px; display: block; }
+/* タイトル：タオルを 頭に のせた キュッポ（ふわふわ 2.4 秒） */
+.hero-kyu { position: absolute; left: 14px; bottom: 6px; width: 74px; pointer-events: none; transform-origin: 50% 100%; animation: kr-idle 2.4s ease-in-out infinite; }
+.hero-kyu img { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 0 rgba(90,62,43,.22)); }
+#scr-title { padding-bottom: calc(46px + env(safe-area-inset-bottom, 0px)); }
+/* ステージえらび：つぎの ステージに キュッポ */
+.sel-grid button { position: relative; box-shadow: 0 3px 0 rgba(90,62,43,.32); transition: transform 90ms ease-out, box-shadow 90ms ease-out; }
+.sel-grid button:active:not(.lock) { transform: translateY(2px) scale(.94); box-shadow: 0 0 0 rgba(90,62,43,.32); }
+.sel-grid button.clear { background: linear-gradient(#FFFDF2, #FFF1C2); }
+.sel-grid button.lock { box-shadow: none; }
+.sel-row { padding-top: 10px; }
+.sel-kyu { position: absolute; left: 50%; top: -21px; width: 34px; margin-left: -17px; pointer-events: none; animation: kr-idle 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+.sel-kyu img { width: 34px; height: auto; display: block; }
+/* HUD */
+.hud { box-shadow: 0 3px 0 rgba(90,62,43,.12); }
+.hud-score b { color: #3A2630; }
+.warn.good { background: #F5C21B; color: #3A2630; box-shadow: 0 3px 0 #E0A90E; }
+/* 結果 */
+.res-kyu { display: flex; justify-content: center; margin-bottom: -6px; min-height: 86px; }
+.res-kyu img { display: block; filter: drop-shadow(0 4px 0 rgba(90,62,43,.22)); transform-origin: 50% 100%; animation: kr-idle 2.4s ease-in-out infinite; }
+.res-kyu.cheer img { animation: kr-cheer .7s cubic-bezier(.3,1.6,.5,1) 1, kr-idle 2.4s ease-in-out .7s infinite; }
+.res-stats div { box-shadow: 0 3px 0 rgba(90,62,43,.12); }
+@keyframes kr-idle { 0%, 100% { transform: translateY(0) scale(1, 1); } 50% { transform: translateY(-4%) scale(.985, 1.015); } }
+@keyframes kr-cheer { 0% { transform: translateY(0) scale(1.06, .92); } 40% { transform: translateY(-16%) scale(.95, 1.06) rotate(-4deg); } 70% { transform: translateY(-6%) rotate(3deg); } 100% { transform: translateY(0) scale(1, 1); } }
+@media (max-height: 700px) { .res-kyu { min-height: 64px; } .res-kyu img { width: 68px; height: auto; } .hero { height: clamp(100px, 20vh, 180px); } .hero-kyu { width: 54px; } }
+@media (max-height: 600px) { .kw-credit { display: none; } .res-kyu { display: none; } }
+@media (prefers-reduced-motion: reduce) { .res-kyu img, .res-kyu.cheer img, .sel-kyu, .hero-kyu { animation: none; } .sel-grid button { transition: none; } }

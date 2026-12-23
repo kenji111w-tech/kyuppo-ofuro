@@ -1,7 +1,9 @@
-/* キュッポのおふろ：おもちゃの種類と絵（すべてオリジナルの図形。画像ファイルなし） */
+/* キュッポのおふろ：おもちゃの種類と絵（すべてオリジナルの図形。画像ファイルなし）
+   設定書 v1（KYUPPO WORKS）：輪郭 こげ茶 #5A3E2B・目と口は 共通リグ（js/kyuppo-rig.js）の 形・左上の ツヤ。黒（#000）は 使わない。
+   mood（顔）：normal・blink・focused・happy・excited・worried・surprised・sleepy … リグの 表情の 名前。形・当たりは 前と 同じ */
 (function () {
   'use strict';
-  var INK = '#24384A';
+  var INK = '#5A3E2B', EYE = '#3A2630';
 
   // r: 当たり判定の半径 / d: 密度（水=1）
   var TYPES = [
@@ -21,30 +23,36 @@
     c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
     c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
   }
-  function eyes(c, x, y, s, gap, sleepy) {
-    c.fillStyle = INK; c.strokeStyle = INK;
+  // 顔：リグの 目（x=±20）を gap に 合わせる。o.mouth＝口も（くちばしの ある 子は 目だけ）
+  var RIG = window.KyuppoRig, P2 = {}, MOOD = 'normal';
+  function face(c, x, y, gap, o) {
+    var name = MOOD, X = RIG && (RIG.X[name] || RIG.X.normal), k = gap / 20;
+    if (!X) { legacyEyes(c, x, y, gap * 0.4, gap, name === 'sleepy'); return; }
+    var list = X.eyes.concat(o && o.mouth ? X.mouth : [], k >= 0.3 ? (X.extra || []) : []);
+    c.save(); c.translate(x, y); c.scale(k, k); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i], p = P2[it[0]] || (P2[it[0]] = new Path2D(it[0]));
+      if (it[1]) { c.fillStyle = it[1]; c.fill(p); }
+      if (it[2]) { c.strokeStyle = it[2]; c.lineWidth = Math.max(it[3] || 3, 1.1 / k); c.stroke(p); }
+    }
+    c.restore();
+  }
+  function legacyEyes(c, x, y, s, gap, sleepy) {
+    c.fillStyle = EYE; c.strokeStyle = EYE;
     if (sleepy) {
       c.lineWidth = s * 0.55; c.lineCap = 'round';
-      [-1, 1].forEach(function (k) {
-        c.beginPath(); c.arc(x + k * gap, y + s * 0.4, s * 1.1, Math.PI * 1.15, Math.PI * 1.85); c.stroke();
-      });
+      [-1, 1].forEach(function (k) { c.beginPath(); c.arc(x + k * gap, y + s * 0.4, s * 1.1, Math.PI * 1.15, Math.PI * 1.85); c.stroke(); });
       return;
     }
-    [-1, 1].forEach(function (k) {
-      c.beginPath(); c.ellipse(x + k * gap, y, s, s * 1.15, 0, 0, Math.PI * 2); c.fill();
-    });
-    c.fillStyle = '#fff';
-    [-1, 1].forEach(function (k) {
-      c.beginPath(); c.arc(x + k * gap + s * 0.35, y - s * 0.4, s * 0.42, 0, Math.PI * 2); c.fill();
-    });
+    [-1, 1].forEach(function (k) { c.beginPath(); c.ellipse(x + k * gap, y, s, s * 1.15, 0, 0, Math.PI * 2); c.fill(); });
   }
   function cheeks(c, x, y, s, gap) {
-    c.fillStyle = 'rgba(255,120,140,.45)';
+    c.fillStyle = MOOD === 'worried' || MOOD === 'surprised' ? 'rgba(247,169,181,.45)' : 'rgba(247,169,181,.8)';
     [-1, 1].forEach(function (k) { c.beginPath(); c.ellipse(x + k * gap, y, s * 1.3, s * 0.8, 0, 0, Math.PI * 2); c.fill(); });
   }
-  function shine(c, x, y, w, h) {
-    c.fillStyle = 'rgba(255,255,255,.55)';
-    c.beginPath(); c.ellipse(x, y, w, h, -0.5, 0, Math.PI * 2); c.fill();
+  function shine(c, x, y, w, h) {   // ツヤ（左上・白 50%・-36°）
+    c.fillStyle = 'rgba(255,255,255,.5)';
+    c.beginPath(); c.ellipse(x, y, Math.max(w, h), Math.min(w, h), -0.63, 0, Math.PI * 2); c.fill();
   }
 
   var DRAW = {
@@ -64,18 +72,21 @@
       c.quadraticCurveTo(-0.85 * r, -0.2 * r, -0.62 * r, -0.26 * r); c.closePath(); c.fill(); c.stroke();
       c.fillStyle = '#FFE98A'; // はね
       c.beginPath(); c.ellipse(0.28 * r, 0.3 * r, 0.36 * r, 0.22 * r, -0.25, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = 'rgba(36,56,74,.5)'; c.lineWidth = lw * 0.7; c.stroke();
-      eyes(c, -0.3 * r, -0.48 * r, 0.075 * r, 0.17 * r);
+      c.strokeStyle = 'rgba(90,62,43,.5)'; c.lineWidth = lw * 0.7; c.stroke();
+      face(c, -0.3 * r, -0.48 * r, 0.17 * r);
       cheeks(c, -0.3 * r, -0.28 * r, 0.06 * r, 0.25 * r);
-      shine(c, -0.12 * r, -0.66 * r, 0.12 * r, 0.06 * r);
+      shine(c, -0.5 * r, -0.66 * r, 0.12 * r, 0.06 * r);
+      shine(c, -0.55 * r, 0.12 * r, 0.14 * r, 0.06 * r);
     },
     soap: function (c, r) { // せっけん：角丸の四角、ねむそうな顔、上にあわ
       var lw = r * 0.1; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
       c.fillStyle = '#F59AB8'; rr(c, -0.95 * r, -0.55 * r, 1.9 * r, 1.25 * r, 0.42 * r); c.fill(); c.stroke();
       c.fillStyle = '#FFC4D7'; rr(c, -0.72 * r, -0.4 * r, 1.44 * r, 0.42 * r, 0.2 * r); c.fill();
-      eyes(c, 0, 0.18 * r, 0.09 * r, 0.3 * r, true);
+      var sm = MOOD; if (sm === 'normal' || sm === 'blink') MOOD = 'sleepy';   // せっけんは ふだん ねむい顔
+      face(c, 0, 0.12 * r, 0.3 * r, { mouth: true }); MOOD = sm;
       cheeks(c, 0, 0.36 * r, 0.08 * r, 0.52 * r);
-      c.fillStyle = 'rgba(255,255,255,.9)'; c.strokeStyle = 'rgba(36,56,74,.35)'; c.lineWidth = lw * 0.5;
+      shine(c, -0.62 * r, -0.28 * r, 0.16 * r, 0.07 * r);
+      c.fillStyle = 'rgba(255,255,255,.9)'; c.strokeStyle = 'rgba(90,62,43,.35)'; c.lineWidth = lw * 0.5;
       [[-0.3, -0.72, 0.2], [0.05, -0.82, 0.14], [0.32, -0.68, 0.11]].forEach(function (b) {
         c.beginPath(); c.arc(b[0] * r, b[1] * r, b[2] * r, 0, Math.PI * 2); c.fill(); c.stroke();
       });
@@ -92,9 +103,9 @@
       c.restore();
       rr(c, -0.9 * r, -0.68 * r, 1.8 * r, 1.42 * r, 0.22 * r); c.stroke();
       c.beginPath(); c.moveTo(-0.9 * r, -0.32 * r); c.lineTo(0.9 * r, -0.32 * r); c.stroke();
-      eyes(c, 0, 0.12 * r, 0.075 * r, 0.24 * r);
-      c.strokeStyle = INK; c.lineWidth = lw * 0.7; c.lineCap = 'round';
-      c.beginPath(); c.arc(0, 0.26 * r, 0.1 * r, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke();
+      face(c, 0, 0.06 * r, 0.24 * r, { mouth: true });
+      cheeks(c, 0, 0.3 * r, 0.06 * r, 0.44 * r);
+      shine(c, -0.6 * r, -0.52 * r, 0.16 * r, 0.06 * r);
     },
     oke: function (c, r) { // おけ：上が広い手おけ、2本の帯
       var lw = r * 0.08; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
@@ -108,9 +119,9 @@
       c.beginPath(); c.ellipse(0, -0.5 * r, 0.95 * r, 0.22 * r, 0, 0, Math.PI * 2); c.fill(); c.stroke();
       c.fillStyle = 'rgba(160,225,255,.9)';
       c.beginPath(); c.ellipse(0, -0.46 * r, 0.7 * r, 0.12 * r, 0, 0, Math.PI * 2); c.fill();
-      eyes(c, 0, 0.2 * r, 0.075 * r, 0.25 * r);
-      cheeks(c, 0, 0.34 * r, 0.065 * r, 0.44 * r);
-      shine(c, -0.55 * r, 0.05 * r, 0.08 * r, 0.2 * r);
+      face(c, 0, 0.14 * r, 0.25 * r, { mouth: true });
+      cheeks(c, 0, 0.34 * r, 0.065 * r, 0.46 * r);
+      shine(c, -0.62 * r, 0.08 * r, 0.08 * r, 0.18 * r);
     },
     boat: function (c, r) { // おふね：赤い船体、白い帆に黄色い線
       var lw = r * 0.09; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
@@ -124,7 +135,7 @@
       c.beginPath(); c.moveTo(-1.0 * r, 0.12 * r); c.lineTo(1.0 * r, 0.12 * r);
       c.quadraticCurveTo(0.8 * r, 0.75 * r, 0.55 * r, 0.75 * r); c.lineTo(-0.55 * r, 0.75 * r);
       c.quadraticCurveTo(-0.8 * r, 0.75 * r, -1.0 * r, 0.12 * r); c.closePath(); c.fill(); c.stroke();
-      eyes(c, -0.05 * r, 0.42 * r, 0.075 * r, 0.24 * r);
+      face(c, -0.05 * r, 0.36 * r, 0.24 * r, { mouth: true });
       c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(-0.85 * r, 0.2 * r, 1.7 * r, 0.06 * r);
     }
   };
@@ -140,8 +151,8 @@
     c.quadraticCurveTo(0.15 * r, 0.72 * r, -0.62 * r, 0.5 * r); c.closePath(); c.fill(); c.stroke();
     c.strokeStyle = '#1E6B3E'; c.lineWidth = lw * 0.8;
     c.beginPath(); c.moveTo(-0.1 * r, -0.35 * r); c.lineTo(0.4 * r, -0.35 * r); c.lineTo(0.6 * r, 0.05 * r); c.lineTo(0.35 * r, 0.38 * r); c.lineTo(-0.1 * r, 0.38 * r); c.lineTo(-0.3 * r, 0.02 * r); c.closePath(); c.stroke();
-    eyes(c, -0.78 * r, -0.04 * r, 0.065 * r, 0.13 * r);
-    shine(c, 0.0 * r, -0.52 * r, 0.16 * r, 0.06 * r);
+    face(c, -0.78 * r, -0.06 * r, 0.13 * r, { mouth: true });
+    shine(c, -0.2 * r, -0.5 * r, 0.18 * r, 0.07 * r);
   };
 
   DRAW.hiyoko = function (c, r) { // ひよこ：うす黄色の まんまる、オレンジの くちばし、白い うきわ（まもる 相手）
@@ -151,8 +162,9 @@
     c.fillStyle = '#FFF3A6'; c.beginPath(); c.arc(0, -0.12 * r, 0.74 * r, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.moveTo(-0.08 * r, -0.84 * r); c.quadraticCurveTo(0.02 * r, -1.08 * r, 0.2 * r, -0.98 * r); c.stroke();
     c.fillStyle = '#F5911B'; c.beginPath(); c.moveTo(-0.16 * r, 0.02 * r); c.lineTo(0.16 * r, 0.02 * r); c.lineTo(0, 0.24 * r); c.closePath(); c.fill(); c.stroke();
-    eyes(c, 0, -0.22 * r, 0.1 * r, 0.3 * r);
+    face(c, 0, -0.22 * r, 0.3 * r);
     cheeks(c, 0, 0.0 * r, 0.09 * r, 0.5 * r);
+    shine(c, -0.4 * r, -0.55 * r, 0.16 * r, 0.08 * r);
   };
 
   /* しきり（底から 立つ 木の 板・動かない）：上が 丸い */
@@ -183,16 +195,18 @@
     c.save(); c.translate(bx, by);
     c.fillStyle = '#fff'; c.strokeStyle = '#1B9AD6'; c.lineWidth = s * 0.28;
     c.beginPath(); c.arc(0, 0, s, 0, Math.PI * 2); c.fill(); c.stroke();
-    c.fillStyle = INK;
+    c.fillStyle = EYE;
     c.beginPath(); c.moveTo(-0.55 * s, -0.1 * s); c.lineTo(0.55 * s, -0.1 * s); c.lineTo(0.36 * s, 0.56 * s); c.lineTo(-0.36 * s, 0.56 * s); c.closePath(); c.fill();
     c.strokeStyle = INK; c.lineWidth = s * 0.16; c.beginPath(); c.arc(0, -0.36 * s, 0.22 * s, 0, Math.PI * 2); c.stroke();
     c.restore();
   }
 
-  function draw(c, typeIdx, x, y, r, ang, scale) {
+  function draw(c, typeIdx, x, y, r, ang, scale, mood) {
     var t = TYPES[typeIdx];
     c.save(); c.translate(x, y); if (ang) c.rotate(ang); if (scale != null && scale !== 1) c.scale(scale, scale);
+    MOOD = mood || 'normal';
     DRAW[t.id](c, r || t.r);
+    MOOD = 'normal';
     c.restore();
   }
 
