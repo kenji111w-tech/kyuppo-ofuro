@@ -30,8 +30,9 @@
   /* v3（ステージ 60・見直し）への 引きつぎ：1回だけ。
      見直しで ルールが 変わった ステージ（STG.CHANGED）の ★だけ 消す。前の ★は ofuro.stars.v2 に 丸ごと 残す。
      進んだ ところ（ofuro.reach）は 変えない。消した ステージが あれば ofuro.notice に 書き、ステージえらびで 1回 知らせる */
+  var hadRev3 = (+store.get('rev', 0) || 0) >= 3;
   (function migrate() {
-    if ((+store.get('rev', 0) || 0) >= 3) return;
+    if (hadRev3) return;
     var old = starsMap(), keys = Object.keys(old), top = 0, gone = [];
     if (keys.length) {
       store.set('stars.v2', old);
@@ -43,6 +44,12 @@
       store.set('notice', { rev: 3, changed: gone.sort(function (a, b) { return a - b; }) });
     }
     store.set('rev', 3);
+  })();
+  /* ステージが ふえた（60 → 100）お知らせ：前から 遊んでいる 人に 1回だけ。ofuro.count＝前に 見た ステージの 数（★・進んだ ところは 変えない） */
+  (function grew() {
+    var seen = +store.get('count', hadRev3 ? 60 : STG.COUNT) || 0;
+    if (seen < STG.COUNT && Object.keys(starsMap()).length && !store.get('notice', null)) store.set('notice', { rev: 3, changed: [] });
+    store.set('count', STG.COUNT);
   })();
 
   function jstDate(now) {
@@ -216,7 +223,7 @@
     renderResult();
     show('result');
     if (nb) setTimeout(function () { SND.best(); }, 450);
-    if (why !== 'clear') kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : why === 'drops' ? 'おもちゃが なくなっちゃった！ もう一回？' : 'はみ出しちゃった！ つぎはいける');
+    if (why !== 'clear') kyuSay(nb ? '自己ベスト更新！ いいおふろだった〜' : why === 'water' ? 'あふれちゃった！ もう一回？' : why === 'quit' ? 'また入りにきてね' : why === 'drops' ? 'おもちゃが なくなっちゃった！ もう一回？' : why === 'chick' ? 'ひよこが 出ちゃった！ 山を 低くしよう' : 'はみ出しちゃった！ つぎはいける');
   }
 
   function rankOf(s) {
@@ -248,7 +255,7 @@
   }
   function starText(k) { return '★★★'.slice(0, k) + '<s>' + '★★★'.slice(k) + '</s>'; }
   function reasonText(w) {
-    return w === 'clear' ? 'クリア！' : w === 'water' ? 'お湯があふれた' : w === 'stack' ? 'ふちから はみ出した' : w === 'drops' ? 'おもちゃが なくなった' : 'ここまで';
+    return w === 'clear' ? 'クリア！' : w === 'water' ? 'お湯があふれた' : w === 'stack' ? 'ふちから はみ出した' : w === 'chick' ? 'ひよこが ふちから 出た' : w === 'drops' ? 'おもちゃが なくなった' : 'ここまで';
   }
 
   /* ---------- 画面の大きさ ---------- */
@@ -320,6 +327,19 @@
         hudGoal = key;
         $('goal-no').textContent = stageNo;
         $('goal-text').textContent = STG.goalText(g);
+        var gc = $('goal-cv'); gc.hidden = g.k !== 'order';
+        if (g.k === 'order') { // じゅんばん：いま あわにする おもちゃ（大きく）→ その つぎ（小さく・うすく）
+          var q = gc.getContext('2d'), t0 = sim.orderNext(0), t1 = sim.orderNext(1), done = sim.orderN >= g.n, last = sim.orderN >= g.n - 1;
+          q.clearRect(0, 0, 140, 60);
+          if (!done) {
+            q.save(); q.translate(32, 31); q.scale(25 / T.TYPES[t0].r, 25 / T.TYPES[t0].r); T.draw(q, t0, 0, 0); q.restore();
+            if (!last) {
+              q.strokeStyle = '#24384A'; q.lineWidth = 5; q.lineCap = 'round'; q.lineJoin = 'round'; q.beginPath(); q.moveTo(68, 20); q.lineTo(79, 31); q.lineTo(68, 42); q.stroke();
+              q.save(); q.globalAlpha = 0.6; q.translate(111, 33); q.scale(18 / T.TYPES[t1].r, 18 / T.TYPES[t1].r); T.draw(q, t1, 0, 0); q.restore();
+            }
+          }
+          gc.setAttribute('aria-label', done ? '' : 'いまは ' + STG.NAMES[t0] + (last ? '' : '、つぎは ' + STG.NAMES[t1]));
+        }
         $('goal-prog').textContent = g.k === 'score' ? v + '' : v + '/' + g.n;
         $('goal-prog').classList.toggle('done', v >= g.n);
         $('goal-left').textContent = left;
@@ -356,7 +376,7 @@
         else if (sim.warnWater > 0.25) { showWarn('あふれそう！'); if (!warned) { warned = 1; SND.warn(); } }
         else if (md > 0.05) { showWarn('はみ出してる！ ' + Math.max(0, S.DANGER_T - md).toFixed(1)); if (warned < 2) { warned = 2; SND.warn(); } }
         else if (warned) { warned = 0; $('warn').className = 'warn'; }
-      } else if (sim.over !== 'clear') showWarn(sim.over === 'water' ? 'あふれた！' : sim.over === 'drops' ? 'おもちゃが なくなった' : 'はみ出した！');
+      } else if (sim.over !== 'clear') showWarn(sim.over === 'water' ? 'あふれた！' : sim.over === 'drops' ? 'おもちゃが なくなった' : sim.over === 'chick' ? 'ひよこが 出ちゃった！' : 'はみ出した！');
     } else if (cur === 'title' && hero.sim) {
       stepHero(dt);
     }

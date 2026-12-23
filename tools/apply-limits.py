@@ -6,7 +6,7 @@ p = pathlib.Path(__file__).resolve().parent.parent / 'js' / 'stages.js'
 new = {int(k): v for k, v in json.loads(sys.stdin.read()).items()}
 only = set(int(x) for x in sys.argv[1].split(',')) if len(sys.argv) > 1 and sys.argv[1] else None
 lines = p.read_text(encoding='utf-8').split('\n'); n = 0
-pat = re.compile(r'^(\s+st\((?:G|TY|CH|BIG|SC|DR)\([^)]*\), )(\[[^\]]*\]|\d+)')
+pat = re.compile(r'^(\s+st\((?:G|TY|CH|BIG|SC|DR|OR|CK)\([^)]*\), )(\[[^\]]*\]|\d+)')
 for i, l in enumerate(lines):
     m = pat.match(l)
     if not m: continue

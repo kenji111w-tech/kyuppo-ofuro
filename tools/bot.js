@@ -10,25 +10,36 @@ var S = window.OfuroSim, ST = window.OfuroStages, PACE = +(process.env.PACE || 1
 /* 先読み用の写し。速さのため、もとと 同じ形（かくれクラス）の オブジェクトを 作る（new Sim → 上書き・おもちゃは 同じ順の リテラル） */
 function cloneToy(o) {
   return { id: o.id, type: o.type, x: o.x, y: o.y, vx: o.vx, vy: o.vy, r: o.r, m: o.m,
-    a: o.a, av: o.av, age: o.age, pop: o.pop, danger: o.danger, wet: o.wet, sub: o.sub, plug: o.plug };
+    a: o.a, av: o.av, age: o.age, pop: o.pop, danger: o.danger, wet: o.wet, sub: o.sub, plug: o.plug, chick: o.chick };
 }
 function clone(s) {
   var c = new S.Sim({ seed: 99, rules: s.rules });
   for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k)) c[k] = s[k];
   c.toys = s.toys.map(cloneToy);
   c.splashes = s.splashes.slice(); c.bubbles = []; c.popups = []; c.ev = {}; c.rand = S.rng(99);
-  c.queue = s.queue.slice(); c.chainHits = Object.assign({}, s.chainHits); c.typePops = s.typePops.slice();
+  c.queue = s.queue.slice(); c.bag = s.bag.slice(); c.chainHits = Object.assign({}, s.chainHits); c.typePops = s.typePops.slice();
   return c;
 }
 function evalState(s, s0, drop, goal) {
-  var v = 0;
+  var v = 0, near2 = 1;
   if (s.over === 'clear') v += 1e6;
-  if (s.over === 'water' || s.over === 'stack') v -= 1e6;
+  if (s.over === 'water' || s.over === 'stack' || s.over === 'chick') v -= 1e6;
   v += (s.groups - s0.groups) * 120 + (s.score - s0.score) * 0.5;
   if (goal) {
     var g0 = s0.goalValue(), g1 = s.goalValue();
     v += (g1 - g0) * (goal.k === 'score' ? 1 : 400);
     if (goal.k === 'type' && drop.type === goal.t) v += 20;
+    if (goal.k === 'order') { // じゅんばん：いま いる 種類は あつめる・ほかの 種類を 消しても とくに ならない（じゃまは へる）
+      var need = s0.orderNext(0), nxt = s0.orderNext(1);
+      // 先の 分（つぎ・その つぎ）を 早く 消すと もったいない → 2つ組で 待たせておく
+      if (g1 === g0 && s.groups > s0.groups) { for (var oi = 1; oi <= 2; oi++) { var ot = s0.orderNext(oi); if (ot !== need && s.typePops[ot] > s0.typePops[ot]) { v -= 300; break; } } }
+      if (drop.type === need || drop.type === nxt) near2 = 1.6;
+    }
+    if (goal.k === 'chick' && drop.pop < 0) { // ひよこの そばに 同じ 種類を あつめる
+      for (var ci = 0; ci < s.toys.length; ci++) { var ck = s.toys[ci]; if (!ck.chick) continue;
+        var cd = Math.hypot(ck.x - drop.x, ck.y - drop.y) - ck.r - drop.r; if (cd < 10) v += 50; else if (cd < 60) v += 20; }
+      if (g1 === g0 && s.groups > s0.groups) v -= 80;
+    }
   }
   if (s.rules.plugEvery) v += (s.drained - s0.drained) * 300 + (s.level - s0.level) * 4; // せんを ぬく・お湯が へるのは 良い
   // 落としたおもちゃのとなりに同じ種類がいくつあるか
@@ -36,8 +47,8 @@ function evalState(s, s0, drop, goal) {
     for (var i = 0; i < s.toys.length; i++) {
       var b = s.toys[i]; if (b === drop || b.pop >= 0) continue;
       var d = Math.hypot(b.x - drop.x, b.y - drop.y) - b.r - drop.r;
-      if (b.type === drop.type && d < 14) v += 45;
-      else if (b.type === drop.type && d < 40) v += 12;
+      if (b.type === drop.type && d < 14) v += 45 * near2;
+      else if (b.type === drop.type && d < 40) v += 12 * near2;
     }
   }
   // れんさ・4つ以上 の お題：人のように「組を ためてから つづけて消す」「2つ＋1つの あいだに 落とす」を ねらう

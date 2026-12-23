@@ -10,7 +10,8 @@
     { id: 'sponge', name: 'スポンジ', r: 31, d: 0.42, color: '#C6DD4C' },
     { id: 'oke',    name: 'おけ',     r: 35, d: 0.58, color: '#7CC8F2' },
     { id: 'boat',   name: 'おふね',   r: 26, d: 0.50, color: '#F0604F' },
-    { id: 'kame',   name: 'かめ',     r: 25, d: 1.60, color: '#3FA163' }   // 水より重い：底に しずむ（ステージだけ）
+    { id: 'kame',   name: 'かめ',     r: 25, d: 1.60, color: '#3FA163' },  // 水より重い：底に しずむ（ステージだけ）
+    { id: 'hiyoko', name: 'ひよこ',   r: 19, d: 0.40, color: '#FFF3A6' }   // 消えない・えらばれない（ステージの「ひよこ」だけ。sim.js が はじめに 浮かべる）
   ];
 
   function rr(c, x, y, w, h, r) {
@@ -143,6 +144,27 @@
     shine(c, 0.0 * r, -0.52 * r, 0.16 * r, 0.06 * r);
   };
 
+  DRAW.hiyoko = function (c, r) { // ひよこ：うす黄色の まんまる、オレンジの くちばし、白い うきわ（まもる 相手）
+    var lw = Math.max(2.2, r * 0.13); c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+    c.fillStyle = '#FFFFFF'; c.beginPath(); c.ellipse(0, 0.5 * r, 1.0 * r, 0.42 * r, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = '#F0604F'; [-0.62, 0, 0.62].forEach(function (k) { c.beginPath(); c.ellipse(k * r, (0.5 + (k ? 0.02 : 0.3)) * r, 0.13 * r, 0.1 * r, 0, 0, Math.PI * 2); c.fill(); });
+    c.fillStyle = '#FFF3A6'; c.beginPath(); c.arc(0, -0.12 * r, 0.74 * r, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(-0.08 * r, -0.84 * r); c.quadraticCurveTo(0.02 * r, -1.08 * r, 0.2 * r, -0.98 * r); c.stroke();
+    c.fillStyle = '#F5911B'; c.beginPath(); c.moveTo(-0.16 * r, 0.02 * r); c.lineTo(0.16 * r, 0.02 * r); c.lineTo(0, 0.24 * r); c.closePath(); c.fill(); c.stroke();
+    eyes(c, 0, -0.22 * r, 0.1 * r, 0.3 * r);
+    cheeks(c, 0, 0.0 * r, 0.09 * r, 0.5 * r);
+  };
+
+  /* しきり（底から 立つ 木の 板・動かない）：上が 丸い */
+  function drawWall(c, x, top, floor, r) {
+    c.save();
+    c.lineWidth = 3; c.strokeStyle = INK; c.fillStyle = '#D9A566'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(x - r, floor); c.lineTo(x - r, top); c.arc(x, top, r, Math.PI, 0); c.lineTo(x + r, floor); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#B07A3C'; c.lineWidth = 1.5;
+    for (var y = top + 16; y < floor - 6; y += 26) { c.beginPath(); c.moveTo(x - r + 2, y); c.lineTo(x + r - 2, y + 5); c.stroke(); }
+    c.restore();
+  }
+
   /* いわ（湯ぶねに固定・動かない）：灰色の丸い石に こけ */
   function drawRock(c, x, y, r, k) {
     c.save(); c.translate(x, y);
@@ -174,5 +196,5 @@
     c.restore();
   }
 
-  window.OfuroToys = { TYPES: TYPES, draw: draw, drawRock: drawRock, drawPlug: drawPlug, INK: INK };
+  window.OfuroToys = { TYPES: TYPES, draw: draw, drawRock: drawRock, drawPlug: drawPlug, drawWall: drawWall, INK: INK };
 })();

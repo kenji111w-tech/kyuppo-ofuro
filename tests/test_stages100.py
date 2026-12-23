@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""キュッポのおふろ：ステージ（v3・60面。100 まで ふやす）の 確かめ（Playwright・chromium ＋ node のボット）
+"""キュッポのおふろ：ステージ（v3・100面）の 確かめ（Playwright・chromium ＋ node のボット）
 使い方: python3 tests/test_stages100.py        （BOT=0 で ボットの 確かめを とばす）
-- どのステージも 読みこめる・お題の 文が 帯に 入る・しかけ（いわ・かめ・せん）の 動き
+- どのステージも 読みこめる・お題の 文が 帯に 入る・しかけ（いわ・かめ・せん・じゅんばん・しきり・ひよこ）の 動き
 - エンドレス／今日の1回 には しかけが 出ない（並びは v2 と 同じ）
 - ステージえらび：1ページ 2章（20面）・ページ送り・3つの 画面サイズ
 - 記録の 引きつぎ：見直した ステージの ★だけ 消す・前の ★は ofuro.stars.v2・進んだ ところは そのまま・お知らせは 1回
@@ -57,7 +57,7 @@ with sync_playwright() as p:
     print('[どのステージも 読みこめる]')
     ctx, pg, errs = open_page(b, w=320, h=568)
     COUNT = pg.evaluate('OfuroStages.COUNT')
-    ok(COUNT >= 60 and COUNT % 10 == 0, 'ステージの数 %d（10 の 倍数・60 以上）' % COUNT)
+    ok(COUNT == 100, 'ステージの数 %d（100）' % COUNT)
     ok(pg.evaluate('OfuroStages.CHAPTERS.length * OfuroStages.PER_CHAPTER') == COUNT, '章の 見出しが ステージの数と 合う')
     r = pg.evaluate('''(()=>{ const ST=OfuroStages, S=OfuroSim, bad=[], kinds={}; let prev='';
       for(let n=1;n<=ST.COUNT;n++){ const ru=ST.rules(n-1), g=ru.goal, t=ST.goalText(g);
@@ -68,14 +68,19 @@ with sync_playwright() as p:
         const same = g.k+(g.t==null?'':g.t)+(g.c||''); if(same===prev && n>2 && (n-1)%ST.PER_CHAPTER!==0) bad.push([n,'前と同じ お題',same]); prev=same;
         if(g.k==='type'){ const set = ru.set || [...Array(ru.types).keys()]; if(set.indexOf(g.t)<0) bad.push([n,'お題の種類が 出ない',g.t]); }
         if(g.k==='drain' && !(ru.plugEvery>0 && ru.drain>0 && Math.floor(ru.limit/ru.plugEvery)>=g.n+1)) bad.push([n,'せんが 足りない']);
+        if(g.k==='order' && !(g.seq.length>=2 && g.n>=2 && g.seq.every(t=>(ru.set || [...Array(ru.types).keys()]).indexOf(t)>=0))) bad.push([n,'じゅんばんの 種類が 出ない',g.seq]);
+        if(g.k==='chick' && !(ru.chicks && ru.chicks.length)) bad.push([n,'ひよこが いない']);
+        (ru.walls||[]).forEach(q=>{ if(q.x<S.TL+75||q.x>S.TR-75||q.h<40||q.h>240) bad.push([n,'しきりの 場所',q]); });
+        (ru.chicks||[]).forEach(x=>{ if(x<S.TL+25||x>S.TR-25) bad.push([n,'ひよこの 場所',x]); });
+        if(n<=60 && (ru.walls||ru.chicks||g.k==='order'||g.k==='chick')) bad.push([n,'1〜60 に 新しい しかけ']);
         (ru.rocks||[]).forEach(q=>{ if(q.x-q.r<S.TL-1||q.x+q.r>S.TR+1||q.h-q.r<-1||q.h+q.r>S.FLOOR-S.RIM-60) bad.push([n,'いわの 場所',q]); });
         const s=new S.Sim({seed:n, rules:ru}); for(let i=0;i<6;i++){ s.cool=0; s.drop(60+i*47); for(let k=0;k<120;k++) s.step(1/240); }
         if(!isFinite(s.level) || s.toys.some(t=>!isFinite(t.x+t.y))) bad.push([n,'計算']);
       }
       return {bad, kinds}; })()''')
     ok(not r['bad'], 'お題・落とせる数・お湯・いわの 場所・計算（章の 中で 同じ お題が 2面 つづかない）', r['bad'])
-    ok(all(r['kinds'].get(k, 0) >= 4 for k in ('groups', 'type', 'chain', 'big', 'score', 'drain')), 'お題は 6種類を まぜる', r['kinds'])
-    r = pg.evaluate('''(()=>{ const ST=OfuroStages, bad=[]; ST.list.forEach((s,i)=>{ const g=s.goal, min = g.k==='groups' ? 3*g.n : g.k==='type' ? g.n : 3;
+    ok(all(r['kinds'].get(k, 0) >= 4 for k in ('groups', 'type', 'chain', 'big', 'score', 'drain', 'order', 'chick')), 'お題は 8種類を まぜる', r['kinds'])
+    r = pg.evaluate('''(()=>{ const ST=OfuroStages, bad=[]; ST.list.forEach((s,i)=>{ const g=s.goal, min = g.k==='groups'||g.k==='order'||g.k==='chick' ? 3*g.n : g.k==='type' ? g.n : 3;
         if(!(s.s3>s.s2 && s.s2>=1 && s.s3<=s.limit-min)) bad.push([i+1,s.limit,s.s3,s.s2,min]);
         if(ST.stars(s.limit,i)!==3 || ST.stars(s.s3,i)!==3 || ST.stars(s.s3-1,i)!==2 || ST.stars(s.s2,i)!==2 || ST.stars(s.s2-1,i)!==1 || ST.stars(0,i)!==1) bad.push([i+1,'stars']); }); return bad; })()''')
     ok(not r, '★3 は どのステージでも 取れる 数（「あわを n回」は 3n個で ★3 に 届く）・★3 > ★2 ≧ 1', r)
@@ -120,8 +125,8 @@ with sync_playwright() as p:
     # エンドレス・今日の1回 には しかけが 出ない／並びは v2 と 同じ
     r = pg.evaluate('''(()=>{ const S=OfuroSim; const s=new S.Sim({seed:__ofuro.dailySeed('2026-12-14')}); const seq=[]; let plug=false;
       for(let i=0;i<200;i++){ seq.push(s.queue[0]); plug=plug||s.plugAt(0)||s.plugAt(1); s.queue.shift(); s.drops++; s.queue.push(s.pick()); }
-      return {max:Math.max(...seq), plug, rocks:s.rocks.length, head:seq.slice(0,24).join(''), ru:[s.rules.water,s.rules.rate,s.rules.dropW,s.rules.grow,s.rules.growMax]}; })()''')
-    ok(r['max'] == 4 and not r['plug'] and r['rocks'] == 0, 'エンドレス／今日の1回 に かめ・せん・いわ は 出ない', r)
+      return {max:Math.max(...seq), plug, rocks:s.rocks.length, extra:[s.walls.length, s.toys.length, s.orderNext(0)], head:seq.slice(0,24).join(''), ru:[s.rules.water,s.rules.rate,s.rules.dropW,s.rules.grow,s.rules.growMax]}; })()''')
+    ok(r['max'] == 4 and not r['plug'] and r['rocks'] == 0 and r['extra'] == [0, 0, -1], 'エンドレス／今日の1回 に かめ・せん・いわ・しきり・ひよこ・じゅんばん は 出ない', r)
     ok(r['head'] == '021000302232020240404214' and r['ru'] == [110, 0.2, 0.1, 0.012, 1.25], '今日の1回 の 並び・ルールは v2 と 同じ（2026-12-14）', r)
     # 画面：せんの しるしが「つぎ」に 出る・いわが 描かれる
     pg.evaluate("__ofuro.start('stage', 51)"); pg.wait_for_timeout(200)
@@ -157,6 +162,83 @@ with sync_playwright() as p:
 
     print('[記録の 引きつぎ（v2 → v3）]')
     CHANGED = None
+    print('[しかけ：じゅんばん・しきり・ひよこ]')
+    ctx, pg, errs = open_page(b, w=320, h=568)
+    # じゅんばん：seq の 順に 進む・ちがう 種類は 進まないだけ・同時は 都合の よい 順
+    r = pg.evaluate('''(()=>{ const S=OfuroSim; const s=new S.Sim({seed:3, rules:{rate:0, dropW:0, grow:0, water:150, limit:99, goal:{k:'order', seq:[0,1], n:4}}});
+      for(let k=0;k<240;k++) s.step(1/240);
+      const put=(t,y)=>{ const d=2*OfuroToys.TYPES[t].r-2; [100,100+d,100+2*d].forEach(x=>s.add(t,x,y)); }, run=()=>{ for(let k=0;k<240*2.5;k++) s.step(1/240); }, log=[];
+      log.push([s.orderNext(0), s.orderNext(1)]);
+      put(1, s.level); run(); log.push([s.orderN, s.groups, s.over]);          // せっけん（まだ）→ 進まない
+      put(0, s.level); run(); log.push([s.orderN, s.groups, s.orderNext(0)]);  // ぷかどり → 1
+      put(0, s.level); run(); log.push([s.orderN, s.groups]);                  // ぷかどり（ちがう）→ 進まない
+      put(1, s.level); run(); log.push([s.orderN, s.orderNext(0)]);            // せっけん → 2
+      [60,104,148].forEach(x=>s.add(1,x,s.level)); [190,242,294].forEach(x=>s.add(0,x,s.level)); run(); log.push([s.orderN, s.over, s.goalValue()]); // 同時に 2組（せっけん・ぷかどり）→ 4
+      return log; })()''')
+    ok(r[0] == [0, 1] and r[1] == [0, 1, None], 'じゅんばん：ちがう 種類を 消しても 進まない（消えるだけ）', r)
+    ok(r[2] == [1, 2, 1] and r[3] == [1, 3] and r[4] == [2, 0], 'じゅんばん：順に 消すと 1つずつ 進む・つぎの 種類が 変わる', r)
+    ok(r[5] == [4, 'clear', 4], 'じゅんばん：同時に 消えた 2組は 2つ 進む → クリア', r)
+    # しきり：通れない・めりこまない・上に のらない・板ごしには くっつかない
+    r = pg.evaluate('''(()=>{ const S=OfuroSim; const s=new S.Sim({seed:4, rules:{rate:0, dropW:0, water:120, walls:[{x:180,h:200}], limit:99, goal:{k:'groups',n:99}}});
+      const w=s.walls[0], w0=JSON.stringify(w); let minGap=1e9, crossed=0; const side={};
+      const xs=[100,140,160,120,90,150,180,181,179];
+      xs.forEach((x,i)=>{ s.cool=0; s.queue[0]=[2,3,0,4][i%4]; s.queue[1]=1; const t=s.drop(x); if(x<170) side[t.id]=1;
+        for(let k=0;k<360;k++){ s.step(1/240); for(const q of s.toys){ const dx=Math.abs(q.x-w.x), dy=q.y<w.top?w.top-q.y:0; minGap=Math.min(minGap, Math.hypot(dx,dy)-q.r-w.r); if(side[q.id] && q.x>w.x) crossed++; } } });
+      for(let k=0;k<240*3;k++) s.step(1/240);
+      const onTop=s.toys.filter(q=>Math.abs(q.x-w.x)<6 && q.y<w.top).length;
+      // 板の 右と 左に 同じ 種類：くっつかない（あわに ならない）
+      const s2=new S.Sim({seed:4, rules:{rate:0, dropW:0, water:120, walls:[{x:180,h:200}]}}); for(let k=0;k<240;k++) s2.step(1/240);
+      s2.add(1, 104, s2.level); s2.add(1, 151, s2.level); s2.add(1, 209, s2.level); for(let k=0;k<240*3;k++) s2.step(1/240);
+      const xs2=s2.toys.map(q=>Math.round(q.x)).sort((a,b)=>a-b);
+      // 板が ないと 同じ 置き方で あわに なる
+      const s3=new S.Sim({seed:4, rules:{rate:0, dropW:0, water:120}}); for(let k=0;k<240;k++) s3.step(1/240);
+      s3.add(1, 104, s3.level); s3.add(1, 151, s3.level); s3.add(1, 198, s3.level); for(let k=0;k<240*3;k++) s3.step(1/240);
+      return {same:JSON.stringify(w)===w0, top:w.top, floor:S.FLOOR, minGap, crossed, onTop, n:s.toys.length, g2:s2.groups, xs2, g3:s3.groups, lv:[s.level, s2.level]}; })()''')
+    ok(r['same'] and abs(r['top'] - (r['floor'] - 200)) < 1e-9, 'しきりは 動かない（底から 200 の 高さ）', r)
+    ok(r['minGap'] > -4 and r['crossed'] == 0 and r['n'] >= 6, 'おもちゃは しきりを 通れない・めりこまない（いちばん 近くて %.1f）' % r['minGap'], r)
+    ok(r['onTop'] == 0, 'しきりの 真上に 落としても のったままに ならない', r)
+    ok(r['g2'] == 0 and r['g3'] == 1 and r['xs2'][1] < 180 < r['xs2'][2], 'しきりを はさんだ 同じ 種類は くっつかない（板が なければ あわ）', r)
+    # ひよこ：浮く・消えない・えらばれない・となりで あわ・ふちから 出ると おしまい
+    r = pg.evaluate('''(()=>{ const S=OfuroSim, T=OfuroToys; const mk=(o)=>new S.Sim({seed:8, rules:Object.assign({rate:0, dropW:0, water:150, types:5, limit:99, goal:{k:'chick',n:2}}, o)});
+      const s=mk({chicks:[150,186,222]}); for(let k=0;k<240*3;k++) s.step(1/240);
+      const a={n:s.toys.length, all:s.toys.every(q=>q.chick && q.type===S.CHICK), groups:s.groups, float:s.toys.every(q=>Math.abs(q.y-s.level)<q.r), name:T.TYPES[S.CHICK].name, over:s.over};
+      const seq=[]; for(let i=0;i<300;i++){ seq.push(s.queue[0]); s.queue.shift(); s.drops++; s.queue.push(s.pick()); } a.max=Math.max(...seq);
+      const s2=mk({chicks:[250]}); for(let k=0;k<240;k++) s2.step(1/240); const run=()=>{ for(let k=0;k<240*2.5;k++) s2.step(1/240); };
+      [60,108,150].forEach(x=>s2.add(1,x,s2.level)); run(); a.far=[s2.groups, s2.chickPops];            // ひよこから 遠い → 数えない
+      const c=s2.toys.find(q=>q.chick); [c.x-44,c.x-91,c.x-138].forEach(x=>s2.add(1,x,s2.level)); run(); a.near=[s2.groups, s2.chickPops, s2.toys.filter(q=>q.chick).length];
+      const c2=s2.toys.find(q=>q.chick); [c2.x-44,c2.x-91,c2.x-138].forEach(x=>s2.add(4,x,s2.level)); run(); a.done=[s2.chickPops, s2.over];
+      const s3=mk({chicks:[180], water:362, goal:{k:'groups',n:9}}); for(let k=0;k<240*5 && !s3.over;k++) s3.step(1/240); a.out=[s3.over, s3.level>S.RIM];
+      return a; })()''')
+    ok(r['n'] == 3 and r['all'] and r['groups'] == 0 and r['float'] and r['over'] is None and r['name'] == 'ひよこ', 'ひよこは 浮く・3羽 くっついても あわに ならない', r)
+    ok(r['max'] <= 4, 'ひよこは「つぎ」に 出ない（落とす おもちゃには ならない）', r)
+    ok(r['far'] == [1, 0] and r['near'] == [2, 1, 1], 'ひよこに くっついた 組だけ 数える・ひよこは 消えない', r)
+    ok(r['done'] == [2, 'clear'], 'お題「ひよこの となりで 2回」クリア', r)
+    ok(r['out'] == ['chick', True], 'ひよこが ふちより 上に 出ると おしまい（お湯は あふれていない）', r)
+    # ふくろ：どの 種類も 決まった 割合で 出る（set の 長さごとに 1回ずつ）
+    r = pg.evaluate('''(()=>{ const S=OfuroSim; const s=new S.Sim({seed:11, rules:{set:[0,1,2,3,4,1], bag:true}}); const seq=[s.queue[0], s.queue[1]];
+      for(let i=0;i<58;i++){ s.queue.shift(); s.drops++; s.queue.push(s.pick()); seq.push(s.queue[1]); }
+      const bad=[]; for(let c=0;c<60;c+=6){ const part=seq.slice(c,c+6).sort().join(''); if(part!=='011234') bad.push(part); }
+      const s2=new S.Sim({seed:12, rules:{set:[0,1,2,3,4,1], bag:true}}); return {bad, differ: seq.slice(0,12).join('')!==[s2.queue[0],s2.queue[1]].join('').padEnd(2), n15:OfuroStages.rules(14).bag, n19:OfuroStages.rules(18).bag, n28:OfuroStages.rules(27).bag, endless:S.ENDLESS.bag}; })()''')
+    ok(not r['bad'], 'ふくろ：6個ごとに せっけん 2・ほか 1つずつ（出る順の 運が 小さい）', r)
+    ok(r['n15'] and r['n19'] and r['n28'] and r['endless'] is False, '15・19・28 は ふくろ・エンドレスは ふくろ なし', r)
+    # 画面：じゅんばんの 絵（いま → つぎ）・ほかの お題では 出ない
+    pg.evaluate("__ofuro.start('stage', 61)"); pg.wait_for_timeout(200)
+    r = pg.evaluate('''(()=>{ const c=document.getElementById('goal-cv'), a=c.toDataURL(), lab=c.getAttribute('aria-label'), vis=!c.hidden && c.getBoundingClientRect().width>40, txt=document.getElementById('goal-text').textContent;
+      const s=__ofuro.sim(); [100,150,200].forEach(x=>s.add(0,x,s.level)); return {a, lab, vis, txt}; })()''')
+    pg.wait_for_timeout(900)
+    r2 = pg.evaluate("(()=>{ const c=document.getElementById('goal-cv'); return {b:c.toDataURL(), lab:c.getAttribute('aria-label'), prog:document.getElementById('goal-prog').textContent}; })()")
+    ok(r['vis'] and r['txt'] == 'じゅんばん 2回' and r['lab'] == 'いまは ぷかどり、つぎは せっけん', 'お題の 帯に じゅんばんの 絵（いまは ぷかどり、つぎは せっけん）', [r['txt'], r['lab']])
+    ok(r2['prog'] == '1/2' and r2['lab'] == 'いまは せっけん' and r2['b'] != r['a'], '1つ 進むと 絵が つぎの おもちゃに 変わる', [r2['prog'], r2['lab']])
+    pg.evaluate("__ofuro.start('stage', 62)"); pg.wait_for_timeout(150)
+    ok(pg.evaluate("document.getElementById('goal-cv').hidden"), 'ほかの お題では じゅんばんの 絵は 出ない')
+    pg.evaluate("__ofuro.start('stage', 81)"); pg.wait_for_timeout(150)
+    ok(pg.inner_text('#goal-text') == 'ひよこの となりで 2回' and pg.evaluate("__ofuro.sim().toys.filter(q=>q.chick).length") == 1, 'ステージ 81：ひよこが 1羽・お題「ひよこの となりで 2回」', pg.inner_text('#goal-text'))
+    pg.evaluate("(()=>{ const s=__ofuro.sim(); s.end('chick'); })()")
+    pg.wait_for_function('__ofuro.screen()==="result"', timeout=6000)
+    ok(pg.inner_text('#res-reason') == 'ひよこが ふちから 出た', '結果の 文「ひよこが ふちから 出た」', pg.inner_text('#res-reason'))
+    ok(not errs, 'エラー 0', errs)
+    ctx.close()
+
     old = {str(i): (3 if i % 2 else 2) for i in range(1, 13)}
     ctx, pg, errs = open_page(b, init="localStorage.setItem('ofuro.stars', %s); localStorage.setItem('ofuro.best','777');" % json.dumps(json.dumps(old)))
     CHANGED = pg.evaluate('OfuroStages.CHANGED')
@@ -222,6 +304,17 @@ with sync_playwright() as p:
     ok(True, 'ステージえらびに もどると また 曲')
     ok(not errs, 'エラー 0', errs)
     ctx.close()
+    ctx.close()
+    # 1回目（60面）から 遊んでいる 人：★は そのまま・「100 に ふえました」を 1回
+    st60 = {'1': 3, '15': 2, '19': 3, '28': 1, '60': 2}
+    ctx, pg, errs = open_page(b, init="localStorage.setItem('ofuro.rev','3'); localStorage.setItem('ofuro.reach','60'); localStorage.setItem('ofuro.stars', %s);" % json.dumps(json.dumps(st60)))
+    ok(ls(pg, 'stars') == st60 and ls(pg, 'reach') == 60 and ls(pg, 'count') == COUNT, '60面の 時からの ★・進んだ ところは そのまま（15・19・28 も）', [ls(pg, 'stars'), ls(pg, 'reach'), ls(pg, 'count')])
+    ok(pg.evaluate('__ofuro.unlocked(61)') and not pg.evaluate('__ofuro.unlocked(62)'), '60 を クリア済みなら 61 が 遊べる・62 は まだ')
+    pg.click('#btn-stage'); pg.wait_for_timeout(250)
+    ok(pg.is_visible('#sel-notice') and '100' in pg.inner_text('#sel-notice-text') and 'そのまま' in pg.inner_text('#sel-notice-text'), 'お知らせ「ステージが 100 に ふえました。これまでの ★は そのまま」', pg.inner_text('#sel-notice-text'))
+    pg.click('#sel-notice-ok'); pg.reload(wait_until='load'); pg.wait_for_timeout(400); pg.click('#btn-stage'); pg.wait_for_timeout(250)
+    ok(not pg.is_visible('#sel-notice') and ls(pg, 'stars') == st60, 'お知らせは 1回だけ・★は 変わらない')
+    ok(not errs, 'エラー 0', errs)
     b.close()
 
 if bots:
@@ -231,7 +324,7 @@ if bots:
         out, _ = pr.communicate(timeout=3000)
         rows += [json.loads(l) for l in out.splitlines() if l.startswith('{')]
     rows.sort(key=lambda r: r['n'])
-    ok(len(rows) >= 60, 'ボットが 全ステージを 遊んだ（%d）' % len(rows))
+    ok(len(rows) == 100, 'ボットが 全ステージを 遊んだ（%d）' % len(rows))
     bad = [r['n'] for r in rows if not r['clear']]
     ok(not bad, 'クリアできない ステージは ない', bad)
     first = sum(1 for r in rows if r['tries'] == 1)

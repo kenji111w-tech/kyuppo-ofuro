@@ -3,7 +3,7 @@
 'use strict';
 global.window = global;
 var b = require('./bot.js'), ST = window.OfuroStages;
-var a = +process.argv[2] || 1, z = +process.argv[3] || ST.COUNT, N = +process.argv[4] || 8, step = +process.argv[5] || 1;
+var a = +process.argv[2] || 1, z = Math.min(+process.argv[3] || ST.COUNT, ST.COUNT), N = +process.argv[4] || 8, step = +process.argv[5] || 1;
 for (var n = a; n <= z; n += step) {
   var out = { n: n, tries: 0, clear: false, why: [] };
   for (var j = 0; j < N && !out.clear; j++) {

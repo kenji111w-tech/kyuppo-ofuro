@@ -172,6 +172,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .goalbar .g-no { background: var(--o-ink); color: #fff; border-radius: 8px; padding: 1px 7px; font-family: var(--kyu-num); font-size: 15px; }
 .goalbar .g-text { flex: 1; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.goalbar .g-cv { width: 70px; height: 30px; flex: none; margin: -3px 0; }
 .goalbar .g-prog { font-family: var(--kyu-num); font-size: 20px; }
 .goalbar .g-prog.done { color: #1E9E55; }
 .goalbar .g-left { font-size: 13px; color: #4A5672; }

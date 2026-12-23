@@ -15,12 +15,21 @@
      disp: おもちゃが沈んだぶんの水位の上がり方（1=そのまま） / keep: 消えたおもちゃのぶんのお湯を残す割合（1=水位は下がらない） /
      grow: 1回消すごとに次からのおもちゃが大きくなる割合 / growMax: 大きさの上限 / limit: 落とせる数（0=なし） */
   var ENDLESS = { water: 110, rate: 0.2, dropW: 0.1, disp: 0.25, keep: 1, grow: 0.012, growMax: 1.25, types: null, set: null, limit: 0, goal: null,
-    rocks: null, plugEvery: 0, drain: 0 };
+    rocks: null, plugEvery: 0, drain: 0, walls: null, chicks: null, bag: false };
   /* ステージだけの しかけ（v3）
      rocks: [{x, h, r}]＝湯ぶねに固定した いわ（h は 底からの高さ）。おもちゃは ぶつかって よける。動かない・消えない
      plugEvery: n＝n個ごとに「せん」のしるしが ついた おもちゃが出る。あわにすると 1個につき drain だけ 水位が下がる（下限 MIN_WATER）
      かめ（種類5）は 水より重く、底に しずむ（toys.js の密度 1.6）。set に 5 を入れたステージだけに出る */
   var MIN_WATER = 70;
+  /* v3（2回目）
+     walls: [{x, h}]＝しきり（底から 高さ h の 板。厚さ WALL_R×2）。おもちゃは 通れない。お湯は つながっている（水位は 1つ）。
+            水面が 板より 上に なると、浮いた おもちゃは 板を こえる
+     chicks: [x,…]＝ひよこ（種類6・消えない・あわに ならない）。はじめから 浮いている。ふちより 上に 2秒 出ると おしまい（over='chick'）
+     bag: true＝出る 種類を「ふくろ」から 引く（set の 中身を 1回ずつ・まぜて 出す → 空に なったら また つめる）。
+          どの 種類も 決まった 割合で 出るので、出る順の 運が 小さい。エンドレス／今日の1回 では 使わない（並びは v2 の まま）
+     goal {k:'order', seq:[種類,…], n}＝seq の 順（くり返し）に あわに する。ちがう 種類を 消しても 進まないだけ
+     goal {k:'chick', n}＝ひよこに くっついた 組を あわに する */
+  var WALL_R = 5, CHICK = 6;
 
   /* 決まった種（seed）から同じ並びを出す乱数（mulberry32） */
   function rng(seed) {
@@ -62,6 +71,10 @@
     this.typePops = [0, 0, 0, 0, 0, 0];
     this.drained = 0;       // あわにした「せん」つきの数
     this.rocks = (this.rules.rocks || []).map(function (q) { return { x: q.x, y: FLOOR - q.h, r: q.r }; });
+    this.walls = (this.rules.walls || []).map(function (q) { return { x: q.x, top: FLOOR - q.h, r: WALL_R }; });
+    this.bag = [];          // ふくろ（rules.bag の ステージだけ）
+    this.orderN = 0;        // じゅんばんの お題で 進んだ 数
+    this.chickPops = 0;     // ひよこの となりで あわにした 回数
     this.chainHits = {};    // n れんさ に届いた回数
     this.bigPops = 0;       // 4つ以上いっぺんに消した回数
     this.lastDropT = -99;
@@ -86,6 +99,8 @@
     this.faucet = 0;
     this.drainFx = 0;
     this.queue = [this.pick(), this.pick()];
+    var cks = this.rules.chicks || [];
+    for (var ci = 0; ci < cks.length; ci++) { var ck = this.add(CHICK, cks[ci], this.level - 4); ck.chick = true; ck.age = 1; ck.wet = true; }
     this.aimX = W / 2;
     this.aiming = false;
   }
@@ -99,7 +114,16 @@
     return typesFor(d);
   };
   P.pick = function () {
-    var ru = this.rules, i = Math.floor(this.rand() * this.typeCount(this.drops + (this.queue ? this.queue.length : 0)));
+    var ru = this.rules, i;
+    if (ru.bag) { // ふくろ：中身を まぜて 1つずつ（Fisher–Yates）
+      if (!this.bag.length) {
+        var n = this.typeCount(0), k, j, tmp;
+        for (k = 0; k < n; k++) this.bag.push(ru.set ? ru.set[k] : k);
+        for (k = n - 1; k > 0; k--) { j = Math.floor(this.rand() * (k + 1)); tmp = this.bag[k]; this.bag[k] = this.bag[j]; this.bag[j] = tmp; }
+      }
+      return this.bag.pop();
+    }
+    i = Math.floor(this.rand() * this.typeCount(this.drops + (this.queue ? this.queue.length : 0)));
     return ru.set ? ru.set[i] : i;
   };
   P.current = function () { return this.queue[0]; };
@@ -118,7 +142,7 @@
   P.add = function (type, x, y, vx, vy, scale) {
     var d = T.TYPES[type], r = d.r * (scale || 1);
     var toy = { id: this.nextId++, type: type, x: x, y: y, vx: vx || 0, vy: vy || 0, r: r, m: d.d * Math.PI * r * r,
-      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + r > this.level, sub: 0, plug: false };
+      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + r > this.level, sub: 0, plug: false, chick: false };
     this.toys.push(toy);
     return toy;
   };
@@ -223,6 +247,21 @@
           if (rvn < 0) { a.vx -= 1.15 * rvn * rnx; a.vy -= 1.15 * rvn * rny; a.av += (a.vx * -rny + a.vy * rnx) * 0.003; }
         }
       }
+      for (var wi = 0; wi < this.walls.length; wi++) { // しきり（動かない 板：上が 丸い 線）
+        var w0 = this.walls[wi];
+        for (i = 0; i < toys.length; i++) {
+          a = toys[i]; if (a.pop >= 0) continue;
+          var wdx = a.x - w0.x; if (wdx > a.r + w0.r || wdx < -a.r - w0.r) continue;
+          var wdy = a.y < w0.top ? a.y - w0.top : 0, wrs = a.r + w0.r, wd2 = wdx * wdx + wdy * wdy;
+          if (wd2 >= wrs * wrs) continue;
+          var wd = Math.sqrt(wd2), wnx, wny;
+          if (wd < 0.001) { wnx = a.id % 2 ? 1 : -1; wny = 0; wd = 0; } else { wnx = wdx / wd; wny = wdy / wd; }
+          a.x += wnx * (wrs - wd); a.y += wny * (wrs - wd);
+          var wvn = a.vx * wnx + a.vy * wny;
+          if (wvn < 0) { a.vx -= 1.15 * wvn * wnx; a.vy -= 1.15 * wvn * wny; a.av += (a.vx * -wny + a.vy * wnx) * 0.003; }
+          if (wny < -0.95) a.vx += (wdx > 0 || (wdx === 0 && a.id % 2) ? 1 : -1) * 0.6; // 板の 真上には のらない
+        }
+      }
       for (i = 0; i < toys.length; i++) {
         a = toys[i]; if (a.pop >= 0) continue;
         if (a.x < TL + a.r) { a.x = TL + a.r; if (a.vx < 0) a.vx *= -0.2; a.av += a.vy * 0.002; }
@@ -256,7 +295,7 @@
     var toys = this.toys, n = toys.length, seen = {}, groups = [], i, j;
     for (i = 0; i < n; i++) {
       var s = toys[i];
-      if (seen[s.id] || s.pop >= 0 || s.age < 0.15) continue;
+      if (seen[s.id] || s.pop >= 0 || s.age < 0.15 || s.chick) continue;
       var g = [s], st = [s]; seen[s.id] = 1;
       while (st.length) {
         var a = st.pop();
@@ -296,8 +335,36 @@
         this.popups.push({ x: cx, y: cy - 38, text: 'お湯が へった！', life: 1.4, big: false, blue: true });
         if (this.ev.drain) this.ev.drain(plugs, cx, cy);
       }
+      gr.cx = cx; gr.cy = cy;
+      if (this.nearChick(gr)) { // ひよこの となりで あわ
+        this.chickPops++;
+        if (this.rules.goal && this.rules.goal.k === 'chick') this.popups.push({ x: cx, y: cy - 38, text: 'ひよこ にっこり', life: 1.4, big: false, blue: true });
+      }
+    }
+    var og = this.rules.goal;
+    if (og && og.k === 'order') { // じゅんばん：同時に 消えた 組は 都合の よい 順に 数える
+      var used = [], more = true;
+      while (more) {
+        more = false;
+        for (i = 0; i < groups.length; i++) {
+          if (used[i] || groups[i][0].type !== this.orderNext(0)) continue;
+          used[i] = 1; more = true; this.orderN++;
+          this.popups.push({ x: groups[i].cx, y: groups[i].cy - 38, text: 'じゅんばん OK！', life: 1.4, big: false, blue: true });
+          if (this.ev.order) this.ev.order(this.orderN);
+        }
+      }
     }
     this.lastPop = this.t + POP_TIME;
+  };
+
+  /* じゅんばんの お題で k 個先に あわにする 種類（お題が ちがえば -1） */
+  P.orderNext = function (k) { var g = this.rules.goal; return g && g.k === 'order' ? g.seq[(this.orderN + (k || 0)) % g.seq.length] : -1; };
+  P.nearChick = function (gr) {
+    for (var i = 0; i < this.toys.length; i++) {
+      var c = this.toys[i]; if (!c.chick) continue;
+      for (var j = 0; j < gr.length; j++) { var dx = gr[j].x - c.x, dy = gr[j].y - c.y, rs = gr[j].r + c.r + TOUCH_GAP + 3; if (dx * dx + dy * dy <= rs * rs) return true; }
+    }
+    return false;
   };
 
   /* お題（ステージ）：{k:'groups'|'type'|'chain'|'big'|'score', n, t?, c?} */
@@ -308,6 +375,8 @@
     if (g.k === 'chain') return this.chainHits[g.c] || 0;
     if (g.k === 'big') return this.bigPops;
     if (g.k === 'drain') return this.drained;
+    if (g.k === 'order') return this.orderN;
+    if (g.k === 'chick') return this.chickPops;
     return this.score;
   };
   P.goalDone = function () { var g = this.rules.goal; return !!g && this.goalValue() >= g.n; };
@@ -320,7 +389,7 @@
       var a = this.toys[i];
       if (a.pop < 0 && a.age > DANGER_AGE && a.y - a.r < RIM) {
         a.danger += dt;
-        if (a.danger >= DANGER_T) { this.end('stack'); return; }
+        if (a.danger >= DANGER_T) { this.end(a.chick ? 'chick' : 'stack'); return; }
       } else a.danger = 0;
     }
     // 落とせる数を使いきって、ぜんぶ落ち着いたのに お題が終わっていない
@@ -388,7 +457,7 @@
       var a = this.toys[i], sc = 1;
       if (a.pop >= 0) sc = 1 + a.pop / POP_TIME * 0.25;
       c.globalAlpha = a.pop >= 0 ? Math.max(0, 1 - a.pop / POP_TIME) : 1;
-      T.draw(c, a.type, a.x, a.y, a.r, a.a, sc);
+      T.draw(c, a.type, a.x, a.y, a.r, a.chick ? a.a * 0.25 : a.a, sc); // ひよこは ほとんど かたむかない（顔が 見える）
       if (a.plug) T.drawPlug(c, a.x, a.y, a.r * sc);
       c.globalAlpha = 1;
       if (a.danger > 0) { // 残り時間の輪
@@ -407,6 +476,8 @@
     c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 3;
     c.beginPath(); for (x = TL; x <= TR; x += 6) { var sy = this.surfaceAt(x); if (x === TL) c.moveTo(x, sy); else c.lineTo(x, sy); } c.stroke();
     c.restore();
+    // しきり（お湯の 手前に 描く＝水の 中でも はっきり 見える）
+    for (i = 0; i < this.walls.length; i++) T.drawWall(c, this.walls[i].x, this.walls[i].top, FLOOR, this.walls[i].r);
     // ふち（ここより上はだめ）
     var warn = Math.max(this.warnWater, Math.min(1, this.maxDanger() / 1.0));
     c.fillStyle = '#FFFFFF'; c.strokeStyle = T.INK; c.lineWidth = 4;
@@ -439,6 +510,6 @@
   window.OfuroSim = {
     Sim: Sim, rng: rng, hashStr: hashStr, segArea: segArea, typesFor: typesFor,
     W: W, TL: TL, TR: TR, FLOOR: FLOOR, RIM: RIM, HOLD_Y: HOLD_Y, VIEW_TOP: VIEW_TOP, VIEW_H: VIEW_H, TUBW: TUBW,
-    DANGER_T: DANGER_T, ENDLESS: ENDLESS, mix: mix, MIN_WATER: MIN_WATER
+    DANGER_T: DANGER_T, ENDLESS: ENDLESS, mix: mix, MIN_WATER: MIN_WATER, CHICK: CHICK, WALL_R: WALL_R
   };
 })();
