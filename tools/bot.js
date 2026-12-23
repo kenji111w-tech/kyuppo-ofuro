@@ -108,7 +108,7 @@ function play(rules, seed, kind, maxT) {
   }
   return { over: s.over || "time", lv: S.FLOOR - s.level, t: s.t, drops: s.drops, score: s.score, groups: s.groups, size: s.size };
 }
-module.exports = { play: play };
+module.exports = { play: play, greedyX: greedyX };
 
 if (require.main === module) {
   var what = process.argv[2] || 'all', N = +(process.argv[3] || 6), from = +(process.argv[4] || 1), to = +(process.argv[5] || ST.COUNT);
