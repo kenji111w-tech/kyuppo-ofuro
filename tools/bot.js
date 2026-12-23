@@ -7,10 +7,15 @@ var path = require('path'), root = path.join(__dirname, '..');
 require(path.join(root, 'js/toys.js')); require(path.join(root, 'js/sim.js')); require(path.join(root, 'js/stages.js'));
 var S = window.OfuroSim, ST = window.OfuroStages, PACE = +(process.env.PACE || 1.3), DT = 1 / 240;
 
+/* 先読み用の写し。速さのため、もとと 同じ形（かくれクラス）の オブジェクトを 作る（new Sim → 上書き・おもちゃは 同じ順の リテラル） */
+function cloneToy(o) {
+  return { id: o.id, type: o.type, x: o.x, y: o.y, vx: o.vx, vy: o.vy, r: o.r, m: o.m,
+    a: o.a, av: o.av, age: o.age, pop: o.pop, danger: o.danger, wet: o.wet, sub: o.sub, plug: o.plug };
+}
 function clone(s) {
-  var c = Object.create(S.Sim.prototype);
+  var c = new S.Sim({ seed: 99, rules: s.rules });
   for (var k in s) if (Object.prototype.hasOwnProperty.call(s, k)) c[k] = s[k];
-  c.toys = s.toys.map(function (o) { return Object.assign({}, o); });
+  c.toys = s.toys.map(cloneToy);
   c.splashes = s.splashes.slice(); c.bubbles = []; c.popups = []; c.ev = {}; c.rand = S.rng(99);
   c.queue = s.queue.slice(); c.chainHits = Object.assign({}, s.chainHits); c.typePops = s.typePops.slice();
   return c;
@@ -25,6 +30,7 @@ function evalState(s, s0, drop, goal) {
     v += (g1 - g0) * (goal.k === 'score' ? 1 : 400);
     if (goal.k === 'type' && drop.type === goal.t) v += 20;
   }
+  if (s.rules.plugEvery) v += (s.drained - s0.drained) * 300 + (s.level - s0.level) * 4; // せんを ぬく・お湯が へるのは 良い
   // 落としたおもちゃのとなりに同じ種類がいくつあるか
   if (drop.pop < 0 && s.toys.indexOf(drop) >= 0) {
     for (var i = 0; i < s.toys.length; i++) {
@@ -34,10 +40,48 @@ function evalState(s, s0, drop, goal) {
       else if (b.type === drop.type && d < 40) v += 12;
     }
   }
+  // れんさ・4つ以上 の お題：人のように「組を ためてから つづけて消す」「2つ＋1つの あいだに 落とす」を ねらう
+  if (goal && (goal.k === 'chain' || goal.k === 'big')) {
+    var st = setups(s), popped = s.groups - s0.groups, prog = s.goalValue() - s0.goalValue();
+    if (goal.k === 'chain') {
+      v += Math.min(st.pairs, goal.c + 1) * 90;
+      if (popped && !prog) v += s.chain >= 2 ? 150 : (st.pairs >= goal.c - 1 ? 60 : -260); // 組が 足りないうちは 消さない
+    } else {
+      v += st.bridges * 160 + Math.min(st.pairs, 2) * 30;
+      if (popped && !prog) v -= 220; // 3つで 消すと もったいない
+    }
+  }
   var top = 1e9, md = 0;
   for (i = 0; i < s.toys.length; i++) { var a = s.toys[i]; if (a.pop >= 0) continue; top = Math.min(top, a.y - a.r); md = Math.max(md, a.danger); }
   v -= Math.max(0, S.RIM + 50 - top) * 3 + md * 300;
   return v;
+}
+/* 同じ種類が ちょうど 2つ くっついた 組の数（pairs）と、「2つ組＋同じ種類の もう1つ」が おもちゃ1個ぶん 空いている 所の数（bridges） */
+function setups(s) {
+  var toys = s.toys.filter(function (t) { return t.pop < 0; }), n = toys.length, comp = [], i, j, k = 0;
+  for (i = 0; i < n; i++) comp.push(-1);
+  for (i = 0; i < n; i++) {
+    if (comp[i] >= 0) continue;
+    var stack = [i]; comp[i] = k;
+    while (stack.length) {
+      var a = stack.pop();
+      for (j = 0; j < n; j++) if (comp[j] < 0 && toys[j].type === toys[a].type && Math.hypot(toys[j].x - toys[a].x, toys[j].y - toys[a].y) <= toys[j].r + toys[a].r + 5) { comp[j] = k; stack.push(j); }
+    }
+    k++;
+  }
+  var size = []; for (i = 0; i < k; i++) size.push(0);
+  for (i = 0; i < n; i++) size[comp[i]]++;
+  var pairs = 0, bridges = 0;
+  for (i = 0; i < k; i++) if (size[i] === 2) pairs++;
+  for (i = 0; i < n; i++) {
+    if (size[comp[i]] !== 2) continue;
+    for (j = 0; j < n; j++) {
+      if (comp[j] === comp[i] || toys[j].type !== toys[i].type || (size[comp[j]] === 2 && j < i)) continue;
+      var gap = Math.hypot(toys[j].x - toys[i].x, toys[j].y - toys[i].y) - toys[j].r - toys[i].r;
+      if (gap > 8 && gap < toys[i].r * 2 + 4 && Math.abs(toys[j].y - toys[i].y) < toys[i].r) { bridges++; break; }
+    }
+  }
+  return { pairs: pairs, bridges: bridges };
 }
 function greedyX(s) {
   var best = -1e18, bx = S.W / 2, goal = s.rules.goal;
@@ -58,6 +102,8 @@ function play(rules, seed, kind, maxT) {
       s.drop(kind === 'greedy' ? greedyX(s) : S.TL + r() * (S.TR - S.TL));
       next = s.t + PACE;
     }
+    // れんさの お題：消えた すぐあとは 急いで 次を落とす（人も そうする。0.55秒）
+    if (kind === 'greedy' && rules && rules.goal && rules.goal.k === 'chain' && s.chain >= 1 && s.t - s.lastDropT >= 0.55 && next > s.t) next = s.t;
     s.step(DT);
   }
   return { over: s.over || "time", lv: S.FLOOR - s.level, t: s.t, drops: s.drops, score: s.score, groups: s.groups, size: s.size };
@@ -65,7 +111,7 @@ function play(rules, seed, kind, maxT) {
 module.exports = { play: play };
 
 if (require.main === module) {
-  var what = process.argv[2] || 'all', N = +(process.argv[3] || 6), from = +(process.argv[4] || 1), to = +(process.argv[5] || 30);
+  var what = process.argv[2] || 'all', N = +(process.argv[3] || 6), from = +(process.argv[4] || 1), to = +(process.argv[5] || ST.COUNT);
   if (what === 'endless' || what === 'all') {
     ['random', 'greedy'].forEach(function (kind) {
       var res = [];

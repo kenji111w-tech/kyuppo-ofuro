@@ -59,6 +59,7 @@
       var notes = [523, 659, 784, 1047, 1319];
       for (var i = 0; i < Math.min(5, chain + 1); i++) tone(notes[i], null, 0.14, 'triangle', 0.16, 0.12 + i * 0.07);
     },
+    drain: function () { tone(520, 150, 0.45, 'sine', 0.2); tone(390, 110, 0.5, 'triangle', 0.1, 0.08); noise(0.5, 0.1, 500, 0.05); }, // せんが ぬけて ごぼごぼ
     faucet: function () { noise(0.6, 0.08, 2200); },
     warn: function () { tone(330, 300, 0.12, 'square', 0.06); },
     over: function () { tone(440, 220, 0.5, 'triangle', 0.22); noise(0.5, 0.12, 700); },

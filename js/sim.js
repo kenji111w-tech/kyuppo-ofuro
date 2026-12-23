@@ -14,7 +14,13 @@
      water: 最初の水位 / rate: 1秒で上がる水位 / dropW: 1個落とすごとに上がる水位 /
      disp: おもちゃが沈んだぶんの水位の上がり方（1=そのまま） / keep: 消えたおもちゃのぶんのお湯を残す割合（1=水位は下がらない） /
      grow: 1回消すごとに次からのおもちゃが大きくなる割合 / growMax: 大きさの上限 / limit: 落とせる数（0=なし） */
-  var ENDLESS = { water: 110, rate: 0.2, dropW: 0.1, disp: 0.25, keep: 1, grow: 0.012, growMax: 1.25, types: null, set: null, limit: 0, goal: null };
+  var ENDLESS = { water: 110, rate: 0.2, dropW: 0.1, disp: 0.25, keep: 1, grow: 0.012, growMax: 1.25, types: null, set: null, limit: 0, goal: null,
+    rocks: null, plugEvery: 0, drain: 0 };
+  /* ステージだけの しかけ（v3）
+     rocks: [{x, h, r}]＝湯ぶねに固定した いわ（h は 底からの高さ）。おもちゃは ぶつかって よける。動かない・消えない
+     plugEvery: n＝n個ごとに「せん」のしるしが ついた おもちゃが出る。あわにすると 1個につき drain だけ 水位が下がる（下限 MIN_WATER）
+     かめ（種類5）は 水より重く、底に しずむ（toys.js の密度 1.6）。set に 5 を入れたステージだけに出る */
+  var MIN_WATER = 70;
 
   /* 決まった種（seed）から同じ並びを出す乱数（mulberry32） */
   function rng(seed) {
@@ -53,7 +59,9 @@
     if (this.demo) { this.rules.rate = 0; this.rules.dropW = 0; this.rules.keep = 0; this.rules.grow = 0; this.rules.disp = 1; this.rules.water = START_WATER; }
     this.size = 1;          // 次から落とすおもちゃの大きさ（消すたびに少しずつ大きくなる）
     this.groups = 0;        // あわにした回数（グループ数）
-    this.typePops = [0, 0, 0, 0, 0];
+    this.typePops = [0, 0, 0, 0, 0, 0];
+    this.drained = 0;       // あわにした「せん」つきの数
+    this.rocks = (this.rules.rocks || []).map(function (q) { return { x: q.x, y: FLOOR - q.h, r: q.r }; });
     this.chainHits = {};    // n れんさ に届いた回数
     this.bigPops = 0;       // 4つ以上いっぺんに消した回数
     this.lastDropT = -99;
@@ -76,6 +84,7 @@
     this.over = null;
     this.warnWater = 0;
     this.faucet = 0;
+    this.drainFx = 0;
     this.queue = [this.pick(), this.pick()];
     this.aimX = W / 2;
     this.aiming = false;
@@ -95,6 +104,8 @@
   };
   P.current = function () { return this.queue[0]; };
   P.next = function () { return this.queue[1]; };
+  /* k 個先（0＝いま持っているもの）が「せん」つきか。決まった間隔なので 乱数は使わない */
+  P.plugAt = function (k) { var n = this.rules.plugEvery; return !!n && (this.drops + 1 + (k || 0)) % n === 0; };
   P.left = function () { return this.rules.limit ? Math.max(0, this.rules.limit - this.drops) : Infinity; };
   P.canDrop = function () { return !this.over && this.cool <= 0 && this.left() > 0; };
   P.rOf = function (ty) { return T.TYPES[ty].r * this.size; };
@@ -107,7 +118,7 @@
   P.add = function (type, x, y, vx, vy, scale) {
     var d = T.TYPES[type], r = d.r * (scale || 1);
     var toy = { id: this.nextId++, type: type, x: x, y: y, vx: vx || 0, vy: vy || 0, r: r, m: d.d * Math.PI * r * r,
-      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + r > this.level, sub: 0 };
+      a: 0, av: 0, age: 0, pop: -1, danger: 0, wet: y + r > this.level, sub: 0, plug: false };
     this.toys.push(toy);
     return toy;
   };
@@ -115,8 +126,9 @@
   P.drop = function (x) {
     if (!this.canDrop()) return null;
     if (x != null) this.setAim(x);
-    var type = this.queue.shift();
+    var type = this.queue.shift(), plug = this.plugAt(0);
     var toy = this.add(type, this.clampX(this.aimX, type), HOLD_Y, 0, 40, this.size);
+    toy.plug = plug;
     toy.av = (this.rand() - 0.5) * 0.4;
     this.drops++;
     this.lastDropT = this.t;
@@ -141,6 +153,7 @@
     this.t += dt;
     if (this.cool > 0) this.cool -= dt;
     if (this.faucet > 0) this.faucet -= dt;
+    if (this.drainFx > 0) this.drainFx -= dt;
     // お湯は時間でも少しずつふえる（最初の1個を落としてから）
     if (!this.over && this.drops > 0 && this.rules.rate) this.base += this.rules.rate * TUBW * dt;
     // 水位：お湯の量＋沈んでいる部分の面積（消えかけのものは、残すお湯のぶんを base に移してある）
@@ -150,6 +163,7 @@
       if (a.pop >= 0) { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)) * Math.max(0, 1 - a.pop / POP_TIME); sub += a.sub * (1 - keep); }
       else { a.sub = segArea(a.r, a.y + a.r - this.surfaceAt(a.x)); sub += a.sub; }
     }
+    for (i = 0; i < this.rocks.length; i++) { a = this.rocks[i]; sub += segArea(a.r, a.y + a.r - this.level); } // いわも お湯を 押しのける
     var target = FLOOR - (this.base + K * sub) / TUBW;
     this.level += (target - this.level) * Math.min(1, dt * 7);
 
@@ -195,6 +209,18 @@
             a.vx -= jt * tx * ia; a.vy -= jt * ty * ia; b.vx += jt * tx * ib; b.vy += jt * ty * ib;
             a.av += vt * 0.004; b.av -= vt * 0.004;
           }
+        }
+      }
+      for (var ri = 0; ri < this.rocks.length; ri++) { // いわ（動かない円）
+        var q0 = this.rocks[ri];
+        for (i = 0; i < toys.length; i++) {
+          a = toys[i]; if (a.pop >= 0) continue;
+          var rdx = a.x - q0.x, rdy = a.y - q0.y, rrs = a.r + q0.r, rd2 = rdx * rdx + rdy * rdy;
+          if (rd2 >= rrs * rrs) continue;
+          var rd = Math.sqrt(rd2) || 0.001, rnx = rdx / rd, rny = rdy / rd;
+          a.x += rnx * (rrs - rd); a.y += rny * (rrs - rd);
+          var rvn = a.vx * rnx + a.vy * rny;
+          if (rvn < 0) { a.vx -= 1.15 * rvn * rnx; a.vy -= 1.15 * rvn * rny; a.av += (a.vx * -rny + a.vy * rnx) * 0.003; }
         }
       }
       for (i = 0; i < toys.length; i++) {
@@ -249,8 +275,9 @@
     var c = this.chain;
     if (c >= 2) this.chainHits[c] = (this.chainHits[c] || 0) + 1;
     for (i = 0; i < groups.length; i++) {
-      var gr = groups[i], cx = 0, cy = 0;
+      var gr = groups[i], cx = 0, cy = 0, plugs = 0;
       for (j = 0; j < gr.length; j++) {
+        if (gr[j].plug) plugs++;
         // 消えるおもちゃが押しのけていたお湯は残す（keep=1 なら水位は下がらない）
         this.base += this.rules.disp * this.rules.keep * gr[j].sub;
         gr[j].pop = 0; gr[j].vy = -20; cx += gr[j].x; cy += gr[j].y;
@@ -262,6 +289,13 @@
       cx /= gr.length; cy /= gr.length;
       this.popups.push({ x: cx, y: cy - 10, text: '+' + pts + (this.chain > 1 ? '  ' + this.chain + 'れんさ' : ''), life: 1.2, big: this.chain > 1 });
       if (this.ev.pop) this.ev.pop(gr.length, this.chain, pts, cx, cy);
+      if (plugs) { // せんが ぬける：お湯が へる（下限あり）
+        this.drained += plugs;
+        this.base = Math.max(Math.min(this.base, MIN_WATER * TUBW), this.base - plugs * (this.rules.drain || 0) * TUBW);
+        this.drainFx = 1.2;
+        this.popups.push({ x: cx, y: cy - 38, text: 'お湯が へった！', life: 1.4, big: false, blue: true });
+        if (this.ev.drain) this.ev.drain(plugs, cx, cy);
+      }
     }
     this.lastPop = this.t + POP_TIME;
   };
@@ -273,6 +307,7 @@
     if (g.k === 'type') return this.typePops[g.t];
     if (g.k === 'chain') return this.chainHits[g.c] || 0;
     if (g.k === 'big') return this.bigPops;
+    if (g.k === 'drain') return this.drained;
     return this.score;
   };
   P.goalDone = function () { var g = this.rules.goal; return !!g && this.goalValue() >= g.n; };
@@ -343,14 +378,18 @@
       var rdy = this.cool <= 0 ? 1 : 0.4;
       c.globalAlpha = rdy;
       T.draw(c, opt.held, hx, HOLD_Y + Math.sin(t * 3) * 1, this.rOf(opt.held), Math.sin(t * 2) * 0.03);
+      if (this.plugAt(0)) T.drawPlug(c, hx, HOLD_Y, this.rOf(opt.held));
       c.globalAlpha = 1;
     }
+    // いわ（動かない）
+    for (i = 0; i < this.rocks.length; i++) T.drawRock(c, this.rocks[i].x, this.rocks[i].y, this.rocks[i].r, i);
     // おもちゃ
     for (i = 0; i < this.toys.length; i++) {
       var a = this.toys[i], sc = 1;
       if (a.pop >= 0) sc = 1 + a.pop / POP_TIME * 0.25;
       c.globalAlpha = a.pop >= 0 ? Math.max(0, 1 - a.pop / POP_TIME) : 1;
       T.draw(c, a.type, a.x, a.y, a.r, a.a, sc);
+      if (a.plug) T.drawPlug(c, a.x, a.y, a.r * sc);
       c.globalAlpha = 1;
       if (a.danger > 0) { // 残り時間の輪
         c.strokeStyle = '#F0604F'; c.lineWidth = 5;
@@ -392,7 +431,7 @@
       c.globalAlpha = Math.min(1, u.life * 2);
       c.font = '900 ' + (u.big ? 24 : 20) + 'px "Hiragino Sans","Noto Sans JP",sans-serif';
       c.lineWidth = 5; c.strokeStyle = '#fff'; c.strokeText(u.text, u.x, u.y);
-      c.fillStyle = u.big ? '#E0471F' : T.INK; c.fillText(u.text, u.x, u.y);
+      c.fillStyle = u.big ? '#E0471F' : u.blue ? '#1B7FB0' : T.INK; c.fillText(u.text, u.x, u.y);
     }
     c.globalAlpha = 1;
   };
@@ -400,6 +439,6 @@
   window.OfuroSim = {
     Sim: Sim, rng: rng, hashStr: hashStr, segArea: segArea, typesFor: typesFor,
     W: W, TL: TL, TR: TR, FLOOR: FLOOR, RIM: RIM, HOLD_Y: HOLD_Y, VIEW_TOP: VIEW_TOP, VIEW_H: VIEW_H, TUBW: TUBW,
-    DANGER_T: DANGER_T, ENDLESS: ENDLESS, mix: mix
+    DANGER_T: DANGER_T, ENDLESS: ENDLESS, mix: mix, MIN_WATER: MIN_WATER
   };
 })();

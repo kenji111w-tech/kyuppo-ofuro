@@ -195,3 +195,37 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* 音楽（BGM）の オンオフ：遊び方・音・BGM の 3つを 1行に */
 #scr-title .sub-actions { grid-template-columns: repeat(3, 1fr); }
 :root[data-kyu-theme] #scr-title .sub-actions .btn, #scr-title .sub-actions .btn { white-space: nowrap; letter-spacing: 0; padding-left: 4px; padding-right: 4px; }
+
+/* ---------- v3：ステージえらび（1ページ＝2章・20ステージ） ---------- */
+#scr-select .sel-grid { display: block; }
+.sel-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 10px; }
+.sel-ch { margin: 0 0 6px; display: flex; align-items: baseline; gap: 6px; font-size: 16px; font-weight: 900; color: var(--o-ink); white-space: nowrap; }
+.sel-ch b { background: var(--o-ink); color: #fff; border-radius: 8px; padding: 0 7px; font-family: var(--kyu-num); font-size: 14px; align-self: center; }
+.sel-ch small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 700; color: #4A5672; }
+.sel-ch em { font-style: normal; font-size: 12px; color: #B8860B; font-family: var(--kyu-num); }
+#scr-select .sel-row button { aspect-ratio: auto; height: 58px; font-size: 20px; }
+.sel-pager { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.sel-pager .iconbtn { min-width: 78px; min-height: 44px; }
+.sel-pager .iconbtn:disabled { opacity: .3; }
+.sel-pos { text-align: center; font-weight: 900; }
+.sel-pos b { font-family: var(--kyu-num); font-size: 17px; display: block; line-height: 1.1; }
+.sel-dots i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #C3E2E8; margin: 3px 3px 0; }
+.sel-dots i.on { background: var(--o-ink); }
+.sel-notice { background: #FFF7D6; border: 2px solid var(--o-ink); border-radius: 14px; padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.sel-notice[hidden] { display: none; }
+.sel-notice p { margin: 0; font-size: 12.5px; font-weight: 800; line-height: 1.4; }
+:root[data-kyu-theme] .sel-notice .btn, .sel-notice .btn { width: auto; min-width: 0; min-height: 40px; padding: 4px 12px; white-space: nowrap; font-size: 14px; }
+@media (max-height: 600px) {
+  #scr-select .sel-row { gap: 5px; margin-bottom: 6px; }
+  #scr-select .sel-row button { height: 46px; font-size: 17px; }
+  .sel-ch { margin-bottom: 3px; font-size: 14px; }
+  #scr-select .sel-note { display: none; }
+}
+.res-score .grade .star-rule { display: block; font-size: 13px; font-weight: 800; color: #4A5672; letter-spacing: 0; margin-top: 2px; }
+@media (max-width: 360px) {
+  .goalbar { font-size: 13px; gap: 5px; padding: 5px 6px; }
+  .goalbar .g-no { font-size: 13px; padding: 1px 5px; }
+  .goalbar .g-prog { font-size: 17px; }
+  .goalbar .g-left { font-size: 11px; }
+  .goalbar .g-left b { font-size: 16px; }
+}

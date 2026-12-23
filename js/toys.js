@@ -9,7 +9,8 @@
     { id: 'soap',   name: 'せっけん', r: 23, d: 0.72, color: '#F59AB8' },
     { id: 'sponge', name: 'スポンジ', r: 31, d: 0.42, color: '#C6DD4C' },
     { id: 'oke',    name: 'おけ',     r: 35, d: 0.58, color: '#7CC8F2' },
-    { id: 'boat',   name: 'おふね',   r: 26, d: 0.50, color: '#F0604F' }
+    { id: 'boat',   name: 'おふね',   r: 26, d: 0.50, color: '#F0604F' },
+    { id: 'kame',   name: 'かめ',     r: 25, d: 1.60, color: '#3FA163' }   // 水より重い：底に しずむ（ステージだけ）
   ];
 
   function rr(c, x, y, w, h, r) {
@@ -127,6 +128,45 @@
     }
   };
 
+  DRAW.kame = function (c, r) { // かめ：こい緑の こうら（六角もよう）、うす緑の 頭と 足。重くて しずむ
+    var lw = r * 0.09; c.lineWidth = lw; c.strokeStyle = INK; c.lineJoin = 'round';
+    c.fillStyle = '#A8DC8C';
+    [[-0.62, 0.62], [0.62, 0.62]].forEach(function (f) { c.beginPath(); c.ellipse(f[0] * r, f[1] * r, 0.24 * r, 0.2 * r, 0, 0, Math.PI * 2); c.fill(); c.stroke(); });
+    c.beginPath(); c.ellipse(0.98 * r, 0.3 * r, 0.14 * r, 0.1 * r, 0.4, 0, Math.PI * 2); c.fill(); c.stroke(); // しっぽ
+    c.beginPath(); c.arc(-0.72 * r, 0.02 * r, 0.36 * r, 0, Math.PI * 2); c.fill(); c.stroke(); // 頭
+    c.fillStyle = '#2F8F57'; // こうら
+    c.beginPath(); c.moveTo(-0.62 * r, 0.5 * r); c.bezierCurveTo(-0.7 * r, -0.95 * r, 0.95 * r, -0.95 * r, 0.9 * r, 0.5 * r);
+    c.quadraticCurveTo(0.15 * r, 0.72 * r, -0.62 * r, 0.5 * r); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#1E6B3E'; c.lineWidth = lw * 0.8;
+    c.beginPath(); c.moveTo(-0.1 * r, -0.35 * r); c.lineTo(0.4 * r, -0.35 * r); c.lineTo(0.6 * r, 0.05 * r); c.lineTo(0.35 * r, 0.38 * r); c.lineTo(-0.1 * r, 0.38 * r); c.lineTo(-0.3 * r, 0.02 * r); c.closePath(); c.stroke();
+    eyes(c, -0.78 * r, -0.04 * r, 0.065 * r, 0.13 * r);
+    shine(c, 0.0 * r, -0.52 * r, 0.16 * r, 0.06 * r);
+  };
+
+  /* いわ（湯ぶねに固定・動かない）：灰色の丸い石に こけ */
+  function drawRock(c, x, y, r, k) {
+    c.save(); c.translate(x, y);
+    c.lineWidth = Math.max(3, r * 0.1); c.strokeStyle = INK; c.lineJoin = 'round'; c.fillStyle = '#9AA5B1';
+    c.beginPath();
+    for (var i = 0; i < 10; i++) { var a = i / 10 * Math.PI * 2, q = r * (0.93 + 0.07 * Math.sin(i * 2.3 + (k || 0) * 1.7)); if (i) c.lineTo(Math.cos(a) * q, Math.sin(a) * q); else c.moveTo(q, 0); }
+    c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#7C8794'; c.beginPath(); c.ellipse(0.2 * r, 0.35 * r, 0.55 * r, 0.3 * r, -0.2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#6DB36A'; c.beginPath(); c.ellipse(-0.25 * r, -0.62 * r, 0.42 * r, 0.16 * r, -0.25, 0, Math.PI * 2); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(-0.45 * r, -0.25 * r, 0.14 * r, 0.08 * r, -0.6, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+  /* 「せん」のしるし（あわにすると お湯が へる）：おもちゃの右上に、青いふちの白い丸＋黒いゴムのせん */
+  function drawPlug(c, x, y, r) {
+    var s = Math.max(11, r * 0.5), bx = x + r * 0.6, by = y - r * 0.6;
+    c.save(); c.translate(bx, by);
+    c.fillStyle = '#fff'; c.strokeStyle = '#1B9AD6'; c.lineWidth = s * 0.28;
+    c.beginPath(); c.arc(0, 0, s, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = INK;
+    c.beginPath(); c.moveTo(-0.55 * s, -0.1 * s); c.lineTo(0.55 * s, -0.1 * s); c.lineTo(0.36 * s, 0.56 * s); c.lineTo(-0.36 * s, 0.56 * s); c.closePath(); c.fill();
+    c.strokeStyle = INK; c.lineWidth = s * 0.16; c.beginPath(); c.arc(0, -0.36 * s, 0.22 * s, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
   function draw(c, typeIdx, x, y, r, ang, scale) {
     var t = TYPES[typeIdx];
     c.save(); c.translate(x, y); if (ang) c.rotate(ang); if (scale != null && scale !== 1) c.scale(scale, scale);
@@ -134,5 +174,5 @@
     c.restore();
   }
 
-  window.OfuroToys = { TYPES: TYPES, draw: draw, INK: INK };
+  window.OfuroToys = { TYPES: TYPES, draw: draw, drawRock: drawRock, drawPlug: drawPlug, INK: INK };
 })();

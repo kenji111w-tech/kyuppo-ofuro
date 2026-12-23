@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>キュッポのおふろ</title>
-<meta name="description" content="おふろのおもちゃを湯ぶねに落として、ぷかぷか浮かべる物理パズル。同じおもちゃ3つで あわになって消える。お題をクリアしていく30ステージと、お湯がどんどんふえるエンドレス。">
+<meta name="description" content="おふろのおもちゃを湯ぶねに落として、ぷかぷか浮かべる物理パズル。同じおもちゃ3つで あわになって消える。お題をクリアしていく60ステージ（いわ・しずむ かめ・せんぬき などの しかけ）と、お湯がどんどんふえるエンドレス。">
 <meta name="theme-color" content="#DDF1F4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -46,7 +46,13 @@
     <h2>ステージ</h2>
     <div class="sel-stars" id="sel-stars">★ 0</div>
   </div>
+  <div class="sel-notice" id="sel-notice" hidden><p id="sel-notice-text"></p><button class="btn small" id="sel-notice-ok">わかった</button></div>
   <div class="sel-grid" id="sel-grid"></div>
+  <div class="sel-pager">
+    <button class="iconbtn" id="sel-prev" aria-label="まえの ページ">◀ まえ</button>
+    <div class="sel-pos"><b id="sel-page">1〜20</b><span class="sel-dots" id="sel-dots"></span></div>
+    <button class="iconbtn" id="sel-next" aria-label="つぎの ページ">つぎ ▶</button>
+  </div>
   <p class="sel-note">クリアで つぎが あそべる。<br>おもちゃが多く のこるほど ★がふえる。</p>
 </section>
 

@@ -18,8 +18,32 @@
   function starsMap() { var m = store.get('stars', {}); return m && typeof m === 'object' ? m : {}; }
   function starsOf(n) { return +starsMap()[n] || 0; }
   function totalStars() { var m = starsMap(), t = 0; for (var k in m) t += +m[k] || 0; return t; }
-  function unlocked(n) { return n === 1 || starsOf(n - 1) > 0 || starsOf(n) > 0; }
-  function nextStage() { for (var n = 1; n <= STG.COUNT; n++) if (!starsOf(n)) return n; return STG.COUNT; }
+  /* ofuro.reach＝ここまでは 遊べる（★を けした ステージが あっても、進んだ ところは そのまま） */
+  function reach() { return Math.max(1, +store.get('reach', 1) || 1); }
+  function unlocked(n) { return n === 1 || n <= reach() || starsOf(n - 1) > 0 || starsOf(n) > 0; }
+  /* つぎに 遊ぶ ステージ＝進んだ ところ（reach）から 先で、まだ ★が ない 最初の ステージ（★を 消した 前の ステージには もどさない） */
+  function nextStage() {
+    var n; for (n = reach(); n <= STG.COUNT; n++) if (!starsOf(n)) return n;
+    for (n = 1; n <= STG.COUNT; n++) if (!starsOf(n)) return n;
+    return STG.COUNT;
+  }
+  /* v3（ステージ 60・見直し）への 引きつぎ：1回だけ。
+     見直しで ルールが 変わった ステージ（STG.CHANGED）の ★だけ 消す。前の ★は ofuro.stars.v2 に 丸ごと 残す。
+     進んだ ところ（ofuro.reach）は 変えない。消した ステージが あれば ofuro.notice に 書き、ステージえらびで 1回 知らせる */
+  (function migrate() {
+    if ((+store.get('rev', 0) || 0) >= 3) return;
+    var old = starsMap(), keys = Object.keys(old), top = 0, gone = [];
+    if (keys.length) {
+      store.set('stars.v2', old);
+      keys.forEach(function (k) { if (+old[k] > 0) top = Math.max(top, +k || 0); });
+      var m = {};
+      keys.forEach(function (k) { if (STG.CHANGED.indexOf(+k) >= 0) { if (+old[k] > 0) gone.push(+k); } else m[k] = old[k]; });
+      store.set('stars', m);
+      store.set('reach', Math.min(STG.COUNT, Math.max(reach(), top + 1)));
+      store.set('notice', { rev: 3, changed: gone.sort(function (a, b) { return a - b; }) });
+    }
+    store.set('rev', 3);
+  })();
 
   function jstDate(now) {
     var d = new Date((now == null ? Date.now() : now) + 9 * 3600e3);
@@ -88,16 +112,41 @@
   }
 
   /* ---------- ステージえらび ---------- */
-  function renderSelect() {
-    var html = '', nx = nextStage();
-    for (var n = 1; n <= STG.COUNT; n++) {
+  /* 1ページ＝2章（20ステージ）。章ごとに 見出し（章の名前・新しい しかけ） */
+  var PAGE = 20, selPage = -1;
+  function pageCount() { return Math.ceil(STG.COUNT / PAGE); }
+  function pageOf(n) { return Math.floor((n - 1) / PAGE); }
+  function renderSelect(keep) {
+    var html = '', nx = nextStage(), pc = pageCount(), per = STG.PER_CHAPTER;
+    if (!keep || selPage < 0) selPage = pageOf(nx);
+    selPage = Math.max(0, Math.min(pc - 1, selPage));
+    var a = selPage * PAGE + 1, z = Math.min(STG.COUNT, a + PAGE - 1);
+    for (var n = a; n <= z; n++) {
+      if ((n - 1) % per === 0) {
+        var ci = (n - 1) / per, ch = STG.CHAPTERS[ci] || { name: '', note: '' }, cs = 0;
+        for (var q = n; q < n + per; q++) cs += starsOf(q);
+        html += (n > a ? '</div>' : '') + '<h3 class="sel-ch"><b>' + (ci + 1) + '</b><span>' + ch.name + '</span><small>' + ch.note + '</small><em>★' + cs + '/' + per * 3 + '</em></h3><div class="sel-row">';
+      }
       var st = starsOf(n), lk = !unlocked(n), cls = lk ? 'lock' : st ? 'clear' : n === nx ? 'next' : '';
       var star = st ? '★★★'.slice(0, st) + '<span class="no">' + '★★★'.slice(st) + '</span>' : '';
       html += '<button class="' + cls + '" data-n="' + n + '"' + (lk ? ' aria-disabled="true"' : '') + ' aria-label="ステージ' + n + (st ? ' ★' + st : lk ? ' まだ' : '') + '">' + n + '<i>' + star + '</i></button>';
     }
-    $('sel-grid').innerHTML = html;
+    $('sel-grid').innerHTML = html + '</div>';
     $('sel-stars').textContent = '★ ' + totalStars();
+    $('sel-page').textContent = a + '〜' + z;
+    $('sel-prev').disabled = selPage <= 0; $('sel-next').disabled = selPage >= pc - 1;
+    var dots = ''; for (var i = 0; i < pc; i++) dots += '<i class="' + (i === selPage ? 'on' : '') + '"></i>';
+    $('sel-dots').innerHTML = dots;
+    var nt = store.get('notice', null), box = $('sel-notice');
+    if (nt && nt.rev) {
+      $('sel-notice-text').textContent = 'ステージが ' + STG.COUNT + ' に ふえました。' + (nt.changed && nt.changed.length
+        ? '作りなおした ' + nt.changed.join('・') + ' は ★を もう一度 あつめてね（進んだ ところは そのまま）。' : 'これまでの ★は そのままです。');
+      box.hidden = false;
+    } else box.hidden = true;
   }
+  $('sel-prev').onclick = function () { selPage--; SND.tap(); renderSelect(true); };
+  $('sel-next').onclick = function () { selPage++; SND.tap(); renderSelect(true); };
+  $('sel-notice-ok').onclick = function () { try { localStorage.removeItem('ofuro.notice'); } catch (e) {} $('sel-notice').hidden = true; SND.tap(); };
   $('sel-grid').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     var n = +b.getAttribute('data-n');
@@ -111,6 +160,7 @@
   var events = {
     plop: function (a, k) { SND.plop(k); },
     drop: function () { SND.drop(); },
+    drain: function () { SND.drain(); },
     pop: function (n, chain, pts, x, y) { fxPop(n, chain, x, y); SND.pop(n, chain); if (chain > 1) SND.chain(chain); if (chain === 3) kyuSay('3れんさ！ あわあわ〜', { pos: 'top', ms: 1800 }); },
     faucet: function () { SND.faucet(); },
     over: function (why) {
@@ -156,8 +206,9 @@
     if (mode === 'stage') {
       prevStars = starsOf(stageNo);
       if (why === 'clear') {
-        stars = STG.stars(sim.left(), sim.rules.limit);
+        stars = STG.stars(sim.left(), stageNo - 1);
         if (stars > prevStars) { var m = starsMap(); m[stageNo] = stars; store.set('stars', m); }
+        if (stageNo + 1 > reach()) store.set('reach', Math.min(STG.COUNT, stageNo + 1));
       }
     }
     lastResult = { score: sc, why: why, mode: mode, stage: stageNo, stars: stars, prevStars: prevStars, newBest: nb, drops: sim.drops, left: sim.left(), pops: sim.pops, maxChain: sim.maxChain, date: jstDate(), best: Math.max(prev, sc) };
@@ -183,7 +234,8 @@
     $('res-reason').classList.toggle('good', r.why === 'clear');
     var n = $('res-num'); n.textContent = r.score;
     n.style.animation = 'none'; void n.offsetWidth; n.style.animation = '';
-    if (stg) $('res-grade').innerHTML = '<span class="stars">' + starText(r.stars) + '</span>';
+    if (stg) $('res-grade').innerHTML = '<span class="stars">' + starText(r.stars) + '</span>' +
+      (r.stars && r.stars < 3 ? '<small class="star-rule">' + (r.stars < 2 ? '★★ は のこり ' + STG.list[r.stage - 1].s2 + '・' : '') + '★★★ は のこり ' + STG.list[r.stage - 1].s3 + ' 以上</small>' : '');
     else $('res-grade').innerHTML = '<b>' + rk[0] + '</b><span>' + rk[1] + '</span>';
     $('res-grade').hidden = stg && r.why !== 'clear';
     $('res-newbest').hidden = !(r.newBest || (stg && r.stars > r.prevStars && r.prevStars > 0));
@@ -256,10 +308,10 @@
     if (!sim) return;
     if (force || hudScore !== sim.score) { hudScore = sim.score; $('score').textContent = sim.score; }
     if (force || hudChain !== sim.chain) { hudChain = sim.chain; $('chain').textContent = sim.chain > 1 ? sim.chain + 'れんさ' : ''; }
-    var n = sim.next();
-    if (force || hudNext !== n) {
-      hudNext = n; nx.clearRect(0, 0, 88, 88);
-      var r = T.TYPES[n].r; nx.save(); nx.translate(44, 46); var k = 30 / r; nx.scale(k * 1.0, k * 1.0); T.draw(nx, n, 0, 0); nx.restore();
+    var n = sim.next(), pl = sim.plugAt(1), nk = n + (pl ? 100 : 0);
+    if (force || hudNext !== nk) {
+      hudNext = nk; nx.clearRect(0, 0, 88, 88);
+      var r = T.TYPES[n].r; nx.save(); nx.translate(44, 46); var k = 30 / r; nx.scale(k * 1.0, k * 1.0); T.draw(nx, n, 0, 0); if (pl) T.drawPlug(nx, 0, 0, r); nx.restore();
     }
     if (mode === 'stage') {
       var g = sim.rules.goal, v = Math.min(g.n, sim.goalValue()), left = sim.left();
@@ -627,7 +679,7 @@
   window.__ofuro = {
     music: function () { return MUS ? MUS.info() : null; },
     sim: function () { return sim; }, screen: function () { return cur; }, start: start, finish: finish,
-    stars: starsMap, totalStars: totalStars, unlocked: unlocked, result: function () { return lastResult; },
+    stars: starsMap, totalStars: totalStars, unlocked: unlocked, reach: reach, selPage: function () { return selPage; }, result: function () { return lastResult; },
     jstDate: jstDate, dailySeed: dailySeed, best: best, makeCard: function () { return makeCard(); },
     place: function (type, x, y) { return sim.add(type, x, y); },
     fx: function () { return { glints: FX.glints.length, rings: FX.rings.length, steam: FX.steam.length, warm: +(FX.warm > 0 ? FX.warmMax * Math.min(1, FX.warm / (WARM_T * 0.7)) : 0).toFixed(3), pops: FX.pops, chains: FX.chains, moving: FX.glints.some(function (g) { return g.vx !== 0; }) }; },
